@@ -116,7 +116,8 @@ export function Reports({ go, profesionalUid, nombre }: ProProps) {
               {tendencia.map(t => (
                 <View key={t.fecha} style={{ flex: 1, height: '100%', justifyContent: 'flex-end', alignItems: 'center', gap: 4 }}>
                   {t.promedio !== null && <Text style={{ color: C.muted, fontSize: 9, fontWeight: '800' }}>{t.promedio}</Text>}
-                  <View style={[styles.chartBar, { alignSelf: 'stretch', flex: 0 },
+                  {/* Sin styles.chartBar: su flex:1 (y un flex:0 encima) en web fija flexBasis 0 y deja la barra en 0 px de alto */}
+                  <View style={[{ alignSelf: 'stretch', borderTopLeftRadius: 4, borderTopRightRadius: 4 },
                     t.promedio === null ? { height: 2, backgroundColor: C.line } : { height: Math.max(4, t.promedio * 0.9), backgroundColor: t.promedio >= 80 ? C.lime : t.promedio >= 60 ? AMARILLO : C.red }]}/>
                 </View>
               ))}
