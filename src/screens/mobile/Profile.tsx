@@ -51,7 +51,7 @@ export function Profile({ go, user }: { go: (s: Screen) => void; user: UserProfi
           <Stat label="GRASAS META"   value={`${meta.grasasObjetivo} G`}/>
         </View>
 
-        <Pressable onPress={() => go('settings')} style={[m.btnLime, { marginTop: 4 }]}>
+        <Pressable onPress={() => go('settings')} style={[m.btnLime, { marginTop: 4 }]} accessibilityRole="button">
           <Text style={m.btnLimeText}>EDITAR PERFIL</Text>
         </Pressable>
       </ScrollView>

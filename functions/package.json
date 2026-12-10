@@ -1,0 +1,20 @@
+{
+  "name": "nutrap-functions",
+  "private": true,
+  "description": "Cloud Functions de Nutrap: guardarPlan (HU-2.01) y calcularAdherencia (HU-2.02)",
+  "main": "lib/index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "copiar-dominio": "node scripts/copiar-dominio.js",
+    "build": "npm run copiar-dominio && tsc",
+    "serve": "npm run build && firebase emulators:start --only functions,firestore",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

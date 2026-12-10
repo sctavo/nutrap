@@ -181,7 +181,10 @@ export function Plans({ go, profesionalUid, nombre }: ProProps) {
       </View>
 
       {/* 4 · Dieta semanal del plan activo del paciente seleccionado */}
-      <ConstructorDieta plan={seleccionado ? activos.find(p => p.pacienteUid === seleccionado.uid) ?? null : null}/>
+      {(() => {
+        const planActivo = seleccionado ? activos.find(p => p.pacienteUid === seleccionado.uid) ?? null : null;
+        return <ConstructorDieta key={planActivo?.id ?? 'sin-plan'} plan={planActivo}/>;
+      })()}
     </ProShell>
   );
 }

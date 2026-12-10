@@ -1,13 +1,11 @@
+// Estados de adherencia: definidos en el dominio (máquina de estados de la HU-2.02)
+import type { EstadoAdherencia, Transicion } from '../domain/adherencia';
+export type { EstadoAdherencia, Transicion };
+
 export type Rol = 'PACIENTE' | 'PROFESIONAL';
 
 export type EstadoPaciente = 'pendiente' | 'activo';
 
-export type EstadoAdherencia =
-  | 'Onboarding'
-  | 'Óptimo'
-  | 'Riesgo'
-  | 'Crítico'
-  | 'Intervención Requerida';
 
 export interface MetaNutricional {
   caloriasObjetivo:      number;
@@ -43,7 +41,7 @@ export interface RegistroAlimento {
   proteina:      number;
   carbohidratos: number;
   grasas:        number;
-  fuente:        'OpenFoodFacts' | 'Manual';
+  fuente:        'OpenFoodFacts' | 'Manual' | 'CatalogoLocal';
   timestamp:     number;
 }
 
@@ -76,6 +74,12 @@ export interface ExpedientePaciente {
   fechaUltimoRegistro?: string;   // yyyy-MM-dd
   ultimoAlimento?:      string;
   ultimoRegistroTs?:    number;   // Date.now()
+
+  // Máquina de estados de adherencia (HU-2.02)
+  metricasDesde?:  string;               // yyyy-MM-dd desde el que se evalúa (se reinicia al ajustar el plan)
+  estadoInicial?:  EstadoAdherencia;     // estado con que parte la evaluación tras el reinicio
+  evaluadoHasta?:  string;               // último día completo evaluado (ayer)
+  transiciones?:   Transicion[];         // cambios de estado desde el último reinicio (los 20 más recientes)
 }
 
 /**

@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { Text, ScrollView, TextInput, Pressable } from 'react-native';
 import { C, styles } from '../../constants/theme';
+import { toque } from '../mobile/ui';
 import { Title, Card, Button, Brand } from '../../components';
 import { AuthService } from '../../services/authService';
 import type { DatosRegistro } from '../../services/authService';
@@ -48,19 +49,19 @@ export function Register({ onRegistered, goLogin }: { onRegistered: (p: UserProf
       <Title dark>{ES_WEB ? 'CREAR CUENTA DE NUTRICIONISTA' : 'CREAR CUENTA'}</Title>
       <Card>
         <Text style={styles.cardLabel}>NOMBRE COMPLETO</Text>
-        <TextInput value={nombre} onChangeText={setNombre} placeholder="Tu nombre" placeholderTextColor={C.dim} style={styles.input}/>
+        <TextInput value={nombre} onChangeText={setNombre} placeholder="Tu nombre" placeholderTextColor={C.dim} accessibilityLabel="Nombre completo" style={styles.input}/>
         <Text style={styles.cardLabel}>CORREO ELECTRÓNICO</Text>
-        <TextInput value={email} onChangeText={setEmail} placeholder="tu@email.com" placeholderTextColor={C.dim} keyboardType="email-address" autoCapitalize="none" style={styles.input}/>
+        <TextInput value={email} onChangeText={setEmail} placeholder="tu@email.com" placeholderTextColor={C.dim} keyboardType="email-address" autoCapitalize="none" accessibilityLabel="Correo electrónico" style={styles.input}/>
         <Text style={styles.cardLabel}>CONTRASEÑA</Text>
-        <TextInput value={password} onChangeText={setPassword} placeholder="Mínimo 6 caracteres" placeholderTextColor={C.dim} secureTextEntry style={styles.input}/>
+        <TextInput value={password} onChangeText={setPassword} placeholder="Mínimo 6 caracteres" placeholderTextColor={C.dim} secureTextEntry accessibilityLabel="Contraseña, mínimo 6 caracteres" style={styles.input}/>
         <Text style={styles.cardLabel}>CONFIRMAR CONTRASEÑA</Text>
-        <TextInput value={confirm} onChangeText={setConfirm} placeholder="Repite tu contraseña" placeholderTextColor={C.dim} secureTextEntry style={styles.input}/>
+        <TextInput value={confirm} onChangeText={setConfirm} placeholder="Repite tu contraseña" placeholderTextColor={C.dim} secureTextEntry accessibilityLabel="Confirmar contraseña" style={styles.input}/>
         {rol === 'PROFESIONAL' && (
           <>
             <Text style={styles.cardLabel}>RUT</Text>
-            <TextInput value={rut} onChangeText={setRut} placeholder="12.345.678-9" placeholderTextColor={C.dim} style={styles.input}/>
+            <TextInput value={rut} onChangeText={setRut} placeholder="12.345.678-9" placeholderTextColor={C.dim} accessibilityLabel="RUT" style={styles.input}/>
             <Text style={styles.cardLabel}>CÓDIGO IDENTIFICADOR (6 DÍGITOS)</Text>
-            <TextInput value={codigo} onChangeText={t => setCodigo(t.replace(/\D/g, '').slice(0, 6))} placeholder="123456" placeholderTextColor={C.dim} keyboardType="numeric" maxLength={6} style={styles.input}/>
+            <TextInput value={codigo} onChangeText={t => setCodigo(t.replace(/\D/g, '').slice(0, 6))} placeholder="123456" placeholderTextColor={C.dim} keyboardType="numeric" maxLength={6} accessibilityLabel="Código identificador de 6 dígitos" style={styles.input}/>
           </>
         )}
         <Aviso text={error}/>
@@ -74,7 +75,7 @@ export function Register({ onRegistered, goLogin }: { onRegistered: (p: UserProf
             : 'Tu cuenta quedará pendiente hasta que un nutricionista te agregue como su paciente. Si eres nutricionista, regístrate desde el portal web.'}
         </Text>
       </Card>
-      <Pressable onPress={goLogin} style={{ alignItems: 'center' }}><Text style={styles.proLink}>¿YA TIENES CUENTA? INICIAR SESIÓN</Text></Pressable>
+      <Pressable onPress={goLogin} style={{ alignItems: 'center' }} hitSlop={toque(16, 220)} accessibilityRole="link"><Text style={styles.proLink}>¿YA TIENES CUENTA? INICIAR SESIÓN</Text></Pressable>
     </ScrollView>
   );
 }

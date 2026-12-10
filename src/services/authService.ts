@@ -12,7 +12,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
-import type { UserProfile, Rol, MetaNutricional } from '../types/models';
+import type { UserProfile, Rol } from '../types/models';
 
 // ─── Datos extra que vienen del formulario de registro ───────────────────────
 export interface DatosRegistroPaciente {
@@ -32,10 +32,20 @@ export type DatosRegistro = DatosRegistroPaciente | DatosRegistroProfesional;
 // ─── Servicio ─────────────────────────────────────────────────────────────────
 export const AuthService = {
 
-  /** Inicia sesión y devuelve el perfil completo desde Firestore */
-  async login(email: string, password: string): Promise<UserProfile> {
+  /**
+   * Inicia sesión y devuelve el perfil completo desde Firestore.
+   * Si el rol de la cuenta no corresponde a la plataforma (web = PROFESIONAL,
+   * móvil = PACIENTE), cierra la sesión de inmediato y lanza un error con
+   * code 'nutrap/plataforma-incorrecta' (HU-3.01: no debe quedar sesión).
+   */
+  async login(email: string, password: string, rolPermitido?: Rol): Promise<UserProfile> {
     const { user } = await signInWithEmailAndPassword(auth, email, password);
-    return AuthService.getProfile(user.uid);
+    const perfil = await AuthService.getProfile(user.uid);
+    if (rolPermitido && perfil.rol !== rolPermitido) {
+      await signOut(auth);
+      throw Object.assign(new Error('Plataforma incorrecta para este rol'), { code: 'nutrap/plataforma-incorrecta' });
+    }
+    return perfil;
   },
 
   /** Registra un usuario nuevo en Auth + Firestore */

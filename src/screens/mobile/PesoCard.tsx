@@ -4,7 +4,7 @@ import { View, Text, TextInput, Pressable } from 'react-native';
 import { C } from '../../constants/theme';
 import type { ConsumoDiario, UserProfile } from '../../types/models';
 import { ConsumoService } from '../../services/firestoreService';
-import { m } from './ui';
+import { m, toque } from './ui';
 import { fechaLarga } from './fechas';
 
 const kg = (n: number) => n.toLocaleString('es-CL', { maximumFractionDigits: 1 });
@@ -59,13 +59,15 @@ export function PesoCard({ user, consumo, editable }: { user: UserProfile; consu
           placeholder="Ej: 72,5"
           placeholderTextColor={C.dim}
           keyboardType="decimal-pad"
+          accessibilityLabel="Peso de hoy en kilogramos"
           style={{ flex: 1, minWidth: 0, color: C.white, backgroundColor: C.panel2, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14 }}
         />
-        <Pressable disabled={guardando || !valor} onPress={guardar} style={[m.btnLime, { paddingHorizontal: 18, opacity: !valor || guardando ? 0.5 : 1 }]}>
+        <Pressable disabled={guardando || !valor} onPress={guardar} style={[m.btnLime, { paddingHorizontal: 18, opacity: !valor || guardando ? 0.5 : 1 }]} hitSlop={toque(42)}
+          accessibilityRole="button" accessibilityLabel={consumo.pesoKg ? 'Corregir peso' : 'Guardar peso'} accessibilityState={{ disabled: guardando || !valor }}>
           <Text style={m.btnLimeText}>{guardando ? '...' : consumo.pesoKg ? 'CORREGIR' : 'GUARDAR'}</Text>
         </Pressable>
       </View>
-      {aviso && <Text style={{ color: aviso.ok ? C.lime : C.red, fontSize: 11, fontWeight: '700' }}>{aviso.text}</Text>}
+      {aviso && <Text accessibilityLiveRegion="polite" style={{ color: aviso.ok ? C.lime : C.red, fontSize: 11, fontWeight: '700' }}>{aviso.text}</Text>}
     </View>
   );
 }

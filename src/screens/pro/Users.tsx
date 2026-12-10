@@ -22,11 +22,11 @@ export function Users({ go, profesionalUid, nombre }: ProProps) {
     if (!email.trim()) return;
     setBuscando(true); setEncontrado(null); setAviso({ text: '', ok: false });
     try {
-      const p = await ExpedienteService.buscarPacientePorEmail(email.trim());
-      if (!p) setAviso({ text: 'No se encontró ningún paciente con ese correo.', ok: false });
-      else if (p.profesionalUid === profesionalUid) setAviso({ text: 'Este paciente ya está en tu lista.', ok: false });
-      else if (p.profesionalUid) setAviso({ text: 'Este paciente ya está asociado a otro nutricionista.', ok: false });
-      else setEncontrado(p);
+      const r = await ExpedienteService.buscarPacientePorEmail(email.trim(), profesionalUid);
+      // Por privacidad, un paciente de otro nutricionista no aparece en la búsqueda
+      if (!r) setAviso({ text: 'No hay un paciente disponible con ese correo. Revisa que esté bien escrito y que el paciente se haya registrado en la app; si ya tiene nutricionista, no aparecerá.', ok: false });
+      else if (r.yaEsMio) setAviso({ text: 'Este paciente ya está en tu lista.', ok: false });
+      else setEncontrado(r.paciente);
     } catch (e: any) {
       setAviso({ text: 'Error en la búsqueda: ' + (e.message ?? ''), ok: false });
     } finally { setBuscando(false); }

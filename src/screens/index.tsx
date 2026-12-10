@@ -5,12 +5,11 @@
  *   mobile/  App del PACIENTE (Expo Go / celular)
  *   pro/     Portal del NUTRICIONISTA (web)
  */
-export { ES_WEB, ROL_DE_PLATAFORMA } from './shared';
+export { ES_WEB, ROL_DE_PLATAFORMA, MENSAJE_PLATAFORMA_INCORRECTA } from './shared';
 
 export { Login } from './auth/Login';
 export { Register } from './auth/Register';
 export { Pending } from './auth/Pending';
-export { PlataformaIncorrecta } from './auth/PlataformaIncorrecta';
 
 export { Welcome } from './mobile/Welcome';
 export { Dashboard } from './mobile/Dashboard';
