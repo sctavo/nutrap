@@ -91,11 +91,10 @@ export function Plans({ go, profesionalUid, nombre }: ProProps) {
 
   return (
     <ProShell screen="plans" go={go} nombre={nombre}>
-      <View style={styles.row}>
-        <View><Title>GESTIÓN DE PLANES ALIMENTICIOS</Title><Text style={styles.body}>Creación y asignación de pautas nutricionales personalizadas.</Text></View>
-        <Button label={guardando ? 'ASIGNANDO...' : 'ASIGNAR A PACIENTE'} onPress={asignar}/>
+      <View>
+        <Title>GESTIÓN DE PLANES ALIMENTICIOS</Title>
+        <Text style={styles.body}>Completa los pasos 1 a 3 y asigna el plan; después arma la dieta semanal en el paso 4.</Text>
       </View>
-      <Aviso text={aviso.text} ok={aviso.ok}/>
 
       {/* 1 · Paciente */}
       <Card>
@@ -158,6 +157,15 @@ export function Plans({ go, profesionalUid, nombre }: ProProps) {
           />
           <Macro label="TOTAL DISTRIBUIDO" now={`${suma}%`} goal="100%" percent={Math.min(100, suma)}/>
           {suma !== 100 && <Aviso text={suma > 100 ? `Sobran ${suma - 100}% — ajusta los valores.` : `Faltan ${100 - suma}% por distribuir.`}/>}
+
+          {/* Guarda los pasos 1 a 3. La dieta (paso 4) tiene su propio botón y necesita el plan creado */}
+          <View style={{ gap: 8, marginTop: 8 }}>
+            <Aviso text={aviso.text} ok={aviso.ok}/>
+            <Button
+              label={guardando ? 'ASIGNANDO...' : seleccionado ? `ASIGNAR PLAN A ${seleccionado.nombre.toUpperCase()}` : 'ASIGNAR PLAN'}
+              onPress={asignar} disabled={guardando}/>
+            <Text style={styles.body}>Reemplaza el plan activo del paciente y reinicia sus métricas de adherencia.</Text>
+          </View>
         </Card>
 
         {/* Planes activos */}
