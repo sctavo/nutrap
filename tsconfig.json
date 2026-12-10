@@ -1,4 +1,18 @@
 {
-  "compilerOptions": {},
-  "extends": "expo/tsconfig.base"
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "types": ["node", "jest"]
+  },
+  "exclude": [
+    "node_modules",
+    "functions",
+    "coverage",
+    "babel.config.js",
+    "metro.config.js",
+    "jest.config.js",
+    "jest.reglas.config.js",
+    "eslint.config.js",
+    "android",
+    "ios"
+  ]
 }

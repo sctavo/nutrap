@@ -1,0 +1,192 @@
+rules_version = '2';
+
+// ════════════════════════════════════════════════════════════════════════════
+// Nutrap — Reglas de seguridad de Cloud Firestore
+// ────────────────────────────────────────────────────────────────────────────
+// Principios (Plan de Pruebas §2.2, TC-INTEG-05):
+//   · Un paciente solo lee y escribe sus propios datos.
+//   · Un nutricionista solo ve a SUS pacientes (los asociados a él) y, para
+//     poder asociar, a pacientes que todavía no tienen nutricionista.
+//   · Nadie puede cambiar su propio rol, estado ni nutricionista.
+//   · Solo el nutricionista dueño crea y modifica los planes de sus pacientes.
+//   · Todo lo que no está permitido explícitamente queda denegado.
+//
+// Pendiente (Sprint 2): cuando existan las Cloud Functions, el cálculo de
+// adherencia y la validación de planes pasarán al servidor y se quitará el
+// permiso del paciente para escribir 'adherencia' y 'estado' en su expediente.
+// ════════════════════════════════════════════════════════════════════════════
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Funciones auxiliares ───────────────────────────────────────────────
+    function autenticado() {
+      return request.auth != null;
+    }
+
+    function esDueno(uid) {
+      return autenticado() && request.auth.uid == uid;
+    }
+
+    function perfil(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function esProfesional() {
+      return autenticado()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && perfil(request.auth.uid).rol == 'PROFESIONAL';
+    }
+
+    /** El paciente `uid` está asociado al nutricionista que hace la petición */
+    function esMiPaciente(uid) {
+      return esProfesional()
+        && exists(/databases/$(database)/documents/users/$(uid))
+        && perfil(uid).get('profesionalUid', null) == request.auth.uid;
+    }
+
+    /** Solo cambian los campos indicados (en una actualización) */
+    function soloCambia(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
+
+    function numeroEntre(v, min, max) {
+      return (v is int || v is float) && v >= min && v <= max;
+    }
+
+    function textoNoVacio(v, max) {
+      return v is string && v.size() > 0 && v.size() <= max;
+    }
+
+    // ─── users/{uid}: perfil de cada cuenta ─────────────────────────────────
+    match /users/{uid} {
+
+      // Leer un perfil: el dueño o su nutricionista
+      allow get: if esDueno(uid) || esMiPaciente(uid);
+
+      // Listar: un nutricionista puede consultar
+      //   · pacientes sin nutricionista (para buscarlos por email y asociarlos)
+      //   · sus propios pacientes
+      // La consulta DEBE filtrar por rol y profesionalUid, o será rechazada.
+      allow list: if esProfesional()
+        && resource.data.rol == 'PACIENTE'
+        && resource.data.get('profesionalUid', null) in [null, request.auth.uid];
+
+      // Crear la propia cuenta al registrarse
+      allow create: if esDueno(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && textoNoVacio(request.resource.data.nombre, 80)
+        && (
+          // Paciente: siempre parte pendiente y sin nutricionista
+          (request.resource.data.rol == 'PACIENTE'
+            && request.resource.data.estado == 'pendiente'
+            && request.resource.data.profesionalUid == null
+            && request.resource.data.keys().hasOnly(['uid', 'nombre', 'email', 'rol', 'estado', 'profesionalUid', 'creadoEn']))
+          ||
+          // Nutricionista: RUT y código de 6 dígitos obligatorios
+          (request.resource.data.rol == 'PROFESIONAL'
+            && textoNoVacio(request.resource.data.rut, 15)
+            && request.resource.data.codigoIdentificador.matches('^[0-9]{6}$')
+            && request.resource.data.keys().hasOnly(['uid', 'nombre', 'email', 'rol', 'rut', 'codigoIdentificador', 'creadoEn']))
+        );
+
+      allow update: if
+        // 1. El dueño solo puede cambiar su nombre y su peso (nunca rol, estado,
+        //    nutricionista, metas ni dieta)
+        (esDueno(uid)
+          && soloCambia(['nombre', 'pesoActual', 'pesoFecha'])
+          && (!request.resource.data.keys().hasAny(['pesoActual']) || numeroEntre(request.resource.data.pesoActual, 25, 300))
+          && textoNoVacio(request.resource.data.nombre, 80))
+        ||
+        // 2. Un nutricionista asocia a un paciente pendiente (a sí mismo)
+        (esProfesional()
+          && resource.data.rol == 'PACIENTE'
+          && resource.data.get('profesionalUid', null) == null
+          && request.resource.data.profesionalUid == request.auth.uid
+          && request.resource.data.estado == 'activo'
+          && soloCambia(['estado', 'profesionalUid', 'activadoEn']))
+        ||
+        // 3. El nutricionista del paciente actualiza sus metas y su dieta
+        (esMiPaciente(uid) && soloCambia(['meta', 'dieta']));
+
+      allow delete: if false;
+    }
+
+    // ─── consumo/{uid}/diario/{fecha}: registro diario del paciente ────────
+    match /consumo/{uid}/diario/{fecha} {
+      allow read: if esDueno(uid) || esMiPaciente(uid);
+
+      allow create, update: if esDueno(uid)
+        && fecha.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.fecha == fecha
+        && request.resource.data.keys().hasOnly([
+             'fecha', 'registros', 'totalCalorias', 'totalProteina', 'totalCarbohidratos',
+             'totalGrasas', 'aguaMl', 'pesoKg', 'creadoEn', 'actualizadoEn'])
+        && (!request.resource.data.keys().hasAny(['registros'])     || (request.resource.data.registros is list && request.resource.data.registros.size() <= 200))
+        && (!request.resource.data.keys().hasAny(['totalCalorias'])  || numeroEntre(request.resource.data.totalCalorias, 0, 100000))
+        && (!request.resource.data.keys().hasAny(['totalProteina'])  || numeroEntre(request.resource.data.totalProteina, 0, 20000))
+        && (!request.resource.data.keys().hasAny(['totalCarbohidratos']) || numeroEntre(request.resource.data.totalCarbohidratos, 0, 20000))
+        && (!request.resource.data.keys().hasAny(['totalGrasas'])    || numeroEntre(request.resource.data.totalGrasas, 0, 20000))
+        && (!request.resource.data.keys().hasAny(['aguaMl'])         || numeroEntre(request.resource.data.aguaMl, 0, 20000))
+        && (!request.resource.data.keys().hasAny(['pesoKg'])         || numeroEntre(request.resource.data.pesoKg, 25, 300));
+
+      allow delete: if false;
+    }
+
+    // ─── expedientes/{uid}: ficha clínica que ve el nutricionista ──────────
+    match /expedientes/{uid} {
+      // Leer uno: el propio paciente o su nutricionista
+      allow get: if esDueno(uid)
+        || (esProfesional() && resource.data.profesionalUid == request.auth.uid);
+      // Listar: solo un nutricionista y solo filtrando por profesionalUid == su uid
+      allow list: if esProfesional() && resource.data.profesionalUid == request.auth.uid;
+
+      // Se crea al asociar (después de que users/{uid} ya apunta al nutricionista)
+      allow create: if esMiPaciente(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.profesionalUid == request.auth.uid;
+
+      allow update: if
+        // El nutricionista dueño puede editar la ficha, sin traspasarla
+        (esProfesional()
+          && resource.data.profesionalUid == request.auth.uid
+          && request.resource.data.profesionalUid == request.auth.uid
+          && request.resource.data.uid == uid)
+        ||
+        // El paciente actualiza su seguimiento al registrar comida o peso
+        // (temporal: en el Sprint 2 lo hará la Cloud Function calcularAdherencia)
+        (esDueno(uid) && soloCambia([
+          'kcalHoy', 'fechaUltimoRegistro', 'ultimoAlimento', 'ultimoRegistroTs',
+          'adherencia', 'estado', 'transiciones', 'evaluadoHasta', 'peso']));
+
+      allow delete: if false;
+    }
+
+    // ─── planes/{planId}: planes nutricionales ─────────────────────────────
+    match /planes/{planId} {
+      allow get: if (esProfesional() && resource.data.profesionalUid == request.auth.uid)
+        || (autenticado() && resource.data.pacienteUid == request.auth.uid);
+      // Listar: solo un nutricionista y solo filtrando por profesionalUid == su uid
+      allow list: if esProfesional() && resource.data.profesionalUid == request.auth.uid;
+
+      allow create: if esMiPaciente(request.resource.data.pacienteUid)
+        && request.resource.data.profesionalUid == request.auth.uid
+        && request.resource.data.id == planId
+        && numeroEntre(request.resource.data.calorias, 800, 6000)
+        && request.resource.data.proteinaPct + request.resource.data.carbohidratosPct + request.resource.data.grasasPct == 100;
+
+      // Solo el dueño, y solo para desactivarlo o editar la dieta
+      allow update: if esProfesional()
+        && resource.data.profesionalUid == request.auth.uid
+        && soloCambia(['activo', 'dieta']);
+
+      allow delete: if false;
+    }
+
+    // Cualquier otra colección: denegada
+    match /{documento=**} {
+      allow read, write: if false;
+    }
+  }
+}

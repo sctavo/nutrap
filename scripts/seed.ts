@@ -6,31 +6,37 @@
  *     npx tsx scripts/seed.ts
  *
  * Crea (o reutiliza, si ya existen) cuentas en Firebase Auth + Firestore,
- * usando los mismos servicios que la app. Se puede correr varias veces:
- * cada vez deja los datos de prueba como nuevos.
+ * usando los mismos servicios que la app y respetando las reglas de
+ * seguridad (firestore.rules). Se puede correr varias veces: solo crea lo
+ * que falta y vuelve a asignar planes, dietas e historial de consumo.
  *
  * CONTRASEÑA DE TODAS LAS CUENTAS DE PRUEBA:  Prueba2026!
  *
- * Carlos, Sofía y Valentina tienen dieta semanal armada; Diego y Benjamín no
- * (para ver el aviso de "aún no tienes una dieta").
+ * ── Cuentas del Plan de Pruebas (fixtures §3.4) ──
+ *   profesional_test@qa.nutrap.test           Nutricionista con paciente_test
+ *   profesional_sin_pacientes@qa.nutrap.test  Nutricionista sin pacientes
+ *   paciente_test@qa.nutrap.test              Paciente · meta 2.000 kcal (P 150 · C 200 · G 67)
+ *                                             ayer 1.800 kcal, hoy sin registros (TC-FUNC-06)
+ *   paciente_ajeno@qa.nutrap.test             Paciente de Luis (para probar aislamiento)
+ *   EAN 7801234567894 → "Galletas de avena 30 g" (catálogo local, TC-FUNC-01)
+ *   EAN 7809998887777 → inexistente en todas las fuentes (TC-FUNC-03)
  *
- * Nutricionistas
- *   luis.silvestre@nutrap.test   → 4 pacientes
- *   camila.rojas@nutrap.test     → 1 paciente
+ * ── Cuentas de demostración ──
+ *   luis.silvestre@nutrap.test   → Carlos (Óptimo), Sofía (Riesgo), Diego (Intervención Requerida),
+ *                                  Benjamín (sin datos) y paciente_ajeno
+ *   camila.rojas@nutrap.test     → Valentina (Óptimo)
+ *   tomas.araya@nutrap.test, javiera.soto@nutrap.test → PENDIENTES (probar asociación)
+ *   Carlos, Sofía y Valentina tienen dieta semanal; Diego y Benjamín no.
  *
- * Pacientes
- *   carlos.mendez@nutrap.test     Luis   · adherencia alta  (Óptimo)
- *   sofia.perez@nutrap.test       Luis   · adherencia media (Riesgo)
- *   diego.fuentes@nutrap.test     Luis   · adherencia baja  (Crítico)
- *   benjamin.torres@nutrap.test   Luis   · plan asignado, sin registros (Onboarding)
- *   valentina.munoz@nutrap.test   Camila · adherencia alta  (Óptimo)
- *   tomas.araya@nutrap.test       PENDIENTE (para probar la asociación)
- *   javiera.soto@nutrap.test      PENDIENTE (para probar la asociación)
+ * Nota: las reglas no permiten "des-asociar" a un paciente. Si Tomás o Javiera
+ * ya fueron asociados en una prueba anterior, el seed lo avisa; para dejarlos
+ * pendientes otra vez hay que borrarlos en Firebase Console (Authentication y
+ * Firestore › users) y volver a correr el seed.
  */
 import {
   createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut,
 } from 'firebase/auth';
-import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../src/config/firebase';
 import { ExpedienteService, PlanService, fechaHace } from '../src/services/firestoreService';
 import type { UserProfile, RegistroAlimento, DietaSemanal, TipoComida } from '../src/types/models';
@@ -42,6 +48,9 @@ const PASSWORD = 'Prueba2026!';
 const NUTRIS = [
   { nombre: 'Luis Silvestre', email: 'luis.silvestre@nutrap.test', rut: '12.345.678-5', codigo: '482913' },
   { nombre: 'Camila Rojas',   email: 'camila.rojas@nutrap.test',   rut: '15.678.234-1', codigo: '731055' },
+  // Fixtures del Plan de Pruebas
+  { nombre: 'Profesional QA',            email: 'profesional_test@qa.nutrap.test',          rut: '11.111.111-1', codigo: '100001' },
+  { nombre: 'Profesional Sin Pacientes', email: 'profesional_sin_pacientes@qa.nutrap.test', rut: '22.222.222-2', codigo: '100002' },
 ];
 
 type PlanSeed = { nombre: string; calorias: number; p: number; c: number; g: number };
@@ -60,15 +69,22 @@ const PACIENTES: {
     dias: [0.97, 1.02, 0.95, 1.0, 1.05, 0.98, 0.99], hoy: 0.6, dieta: true },
   { nombre: 'Sofía Pérez',     email: 'sofia.perez@nutrap.test',     nutri: 0,
     plan: { nombre: 'DEFINICIÓN FASE 2', calorias: 1800, p: 35, c: 40, g: 25 },
-    dias: [0.8, 1.25, 0.7, null, 1.3, 0.75, 0.85], hoy: 0.4, dieta: true },
+    dias: [0.95, 0.9, 1.0, 0.85, 0.65, 0.6, 0.62], hoy: 0.4, dieta: true },   // 3 días < 70 % → Riesgo
   { nombre: 'Diego Fuentes',   email: 'diego.fuentes@nutrap.test',   nutri: 0,
     plan: { nombre: 'MANTENIMIENTO GENERAL', calorias: 2200, p: 25, c: 50, g: 25 },
-    dias: [1.5, 0.4, null, 1.6, 0.3, 1.45, null], hoy: 0.2 },
+    dias: [0.9, 0.45, 0.4, 0.3, 0.42, 0.35, 0.4], hoy: 0.2 },                 // 5 días < 50 % → Intervención Requerida
   { nombre: 'Benjamín Torres', email: 'benjamin.torres@nutrap.test', nutri: 0,
     plan: { nombre: 'PLAN INICIAL', calorias: 2400, p: 25, c: 50, g: 25 } },
   { nombre: 'Valentina Muñoz', email: 'valentina.munoz@nutrap.test', nutri: 1,
     plan: { nombre: 'ALIMENTACIÓN BALANCEADA', calorias: 2000, p: 25, c: 50, g: 25 },
     dias: [1.0, 0.95, 1.03, 0.98, null, 1.0, 0.97], hoy: 0.5, dieta: true },
+  // Fixtures del Plan de Pruebas
+  { nombre: 'Paciente QA',     email: 'paciente_test@qa.nutrap.test',  nutri: 2,
+    plan: { nombre: 'PLAN QA 2.000 KCAL', calorias: 2000, p: 30, c: 40, g: 30 },   // P 150 g · C 200 g · G 67 g
+    dias: [null, null, null, null, null, null, 0.9] },                             // ayer: 1.800 kcal; hoy: nada
+  { nombre: 'Paciente Ajeno',  email: 'paciente_ajeno@qa.nutrap.test', nutri: 0,
+    plan: { nombre: 'PLAN BASE', calorias: 2000, p: 30, c: 40, g: 30 } },
+  // Pendientes
   { nombre: 'Tomás Araya',     email: 'tomas.araya@nutrap.test',     nutri: null },
   { nombre: 'Javiera Soto',    email: 'javiera.soto@nutrap.test',    nutri: null },
 ];
@@ -148,28 +164,35 @@ async function escribirDia(uid: string, fecha: string, fraccion: number, plan: P
 
 // ─── Seed ─────────────────────────────────────────────────────────────────────
 
+/** Crea users/{uid} solo si no existe (las reglas no permiten sobrescribir un perfil) */
+async function asegurarPerfil(uid: string, datos: Record<string, unknown>): Promise<UserProfile> {
+  const ref = doc(db, 'users', uid);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) {
+    await setDoc(ref, { ...datos, creadoEn: serverTimestamp() });
+    return { uid, ...datos } as UserProfile;
+  }
+  return { uid, ...snap.data() } as UserProfile;
+}
+
 async function main() {
   console.log('\n🌱 Creando datos de prueba en Firebase...\n');
+  const avisos: string[] = [];
 
   // 1. Nutricionistas
   const nutriUids: string[] = [];
   for (const n of NUTRIS) {
     const uid = await entrarComo(n.email);
-    await setDoc(doc(db, 'users', uid), {
-      uid, nombre: n.nombre, email: n.email, rol: 'PROFESIONAL',
-      rut: n.rut, codigoIdentificador: n.codigo, creadoEn: serverTimestamp(),
-    });
+    await asegurarPerfil(uid, { uid, nombre: n.nombre, email: n.email, rol: 'PROFESIONAL', rut: n.rut, codigoIdentificador: n.codigo });
     nutriUids.push(uid);
-    console.log(`  ✓ Nutricionista  ${n.nombre.padEnd(16)} ${n.email}`);
+    console.log(`  ✓ Nutricionista  ${n.nombre.padEnd(26)} ${n.email}`);
   }
 
-  // 2. Pacientes: cuenta + perfil pendiente + historial de consumo (escrito por el propio paciente)
+  // 2. Pacientes: cuenta + perfil (pendiente si es nuevo) + historial de consumo escrito por el propio paciente
   const perfiles: UserProfile[] = [];
   for (const p of PACIENTES) {
     const uid = await entrarComo(p.email);
-    const perfil: UserProfile = { uid, nombre: p.nombre, email: p.email, rol: 'PACIENTE', estado: 'pendiente' };
-    await setDoc(doc(db, 'users', uid), { ...perfil, profesionalUid: null, creadoEn: serverTimestamp() });
-
+    const perfil = await asegurarPerfil(uid, { uid, nombre: p.nombre, email: p.email, rol: 'PACIENTE', estado: 'pendiente', profesionalUid: null });
     if (p.plan && p.dias) {
       for (let i = 0; i < p.dias.length; i++) {
         const frac = p.dias[i];
@@ -179,14 +202,21 @@ async function main() {
     perfiles.push(perfil);
   }
 
-  // 3. Cada nutricionista asocia a sus pacientes y les asigna su plan
+  // 3. Cada nutricionista asocia a sus pacientes (si aún no lo están) y les asigna su plan
+  const asociados = new Set<number>();
   for (let n = 0; n < NUTRIS.length; n++) {
     await signOut(auth);
     await signInWithEmailAndPassword(auth, NUTRIS[n].email, PASSWORD);
     for (let i = 0; i < PACIENTES.length; i++) {
       const p = PACIENTES[i];
       if (p.nutri !== n || !p.plan) continue;
-      await ExpedienteService.asociarPaciente(nutriUids[n], perfiles[i]);
+      const dueno = perfiles[i].profesionalUid ?? null;
+      if (dueno && dueno !== nutriUids[n]) {
+        avisos.push(`${p.nombre} está asociado a otro nutricionista; se omitió.`);
+        continue;
+      }
+      if (!dueno) await ExpedienteService.asociarPaciente(nutriUids[n], perfiles[i]);
+      asociados.add(i);
       const { plan } = p;
       const g = (pct: number, kcalG: number) => Math.round((plan.calorias * pct) / 100 / kcalG);
       const nuevo = await PlanService.asignar({
@@ -195,8 +225,15 @@ async function main() {
         proteinaPct: plan.p, carbohidratosPct: plan.c, grasasPct: plan.g,
         proteinaG: g(plan.p, 4), carbohidratosG: g(plan.c, 4), grasasG: g(plan.g, 9),
       });
-      // Re-ejecutar el seed debe dejar a Diego y Benjamín sin dieta
+      // Re-ejecutar el seed debe dejar a Diego, Benjamín y los fixtures QA sin dieta
       await PlanService.guardarDieta(nuevo, p.dieta ? generarDieta(plan.calorias) : {});
+      // Las métricas parten antes del historial sembrado, en Óptimo, para que la
+      // máquina de estados (HU-2.02) produzca los estados de demostración
+      if (p.dias && p.dias.some(d => d !== null)) {
+        await updateDoc(doc(db, 'expedientes', perfiles[i].uid), {
+          metricasDesde: fechaHace(p.dias.length), estadoInicial: 'Óptimo', evaluadoHasta: '',
+        });
+      }
     }
   }
 
@@ -204,18 +241,23 @@ async function main() {
   for (let i = 0; i < PACIENTES.length; i++) {
     const p = PACIENTES[i];
     if (p.nutri === null) {
-      console.log(`  ✓ Paciente       ${p.nombre.padEnd(16)} ${p.email}  (PENDIENTE)`);
+      if (perfiles[i].estado !== 'pendiente') {
+        avisos.push(`${p.nombre} ya no está pendiente (fue asociado en una prueba). Para reiniciarlo, bórralo en Firebase Console y vuelve a correr el seed.`);
+      }
+      console.log(`  ✓ Paciente       ${p.nombre.padEnd(26)} ${p.email}  (${perfiles[i].estado === 'pendiente' ? 'PENDIENTE' : 'ya asociado'})`);
       continue;
     }
+    if (!asociados.has(i)) continue;
     await signOut(auth);
     await signInWithEmailAndPassword(auth, p.email, PASSWORD);
     let ultimo: string | undefined;
     if (p.plan && p.hoy) ultimo = await escribirDia(perfiles[i].uid, fechaHace(0), p.hoy, p.plan, true);
     if (p.dias) await ExpedienteService.actualizarSeguimiento(perfiles[i].uid, ultimo);
-    console.log(`  ✓ Paciente       ${p.nombre.padEnd(16)} ${p.email}  → ${NUTRIS[p.nutri].nombre}`);
+    console.log(`  ✓ Paciente       ${p.nombre.padEnd(26)} ${p.email}  → ${NUTRIS[p.nutri].nombre}`);
   }
 
   await signOut(auth);
+  if (avisos.length) console.log('\n⚠  Avisos:\n' + avisos.map(a => '   · ' + a).join('\n'));
   console.log(`\n✅ Listo. Contraseña de todas las cuentas: la que está al inicio de scripts/seed.ts\n`);
 }
 

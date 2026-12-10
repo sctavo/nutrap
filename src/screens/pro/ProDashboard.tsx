@@ -42,6 +42,9 @@ function ultimoAnalisis(ts?: number): string {
   return `${dia}, ${horaTxt}`;
 }
 
+/** "5 Dic" */
+const diaMes = (f: string) => `${Number(f.slice(8))} ${MESES[Number(f.slice(5, 7)) - 1]}`;
+
 type Evento = { tipo: 'alerta' | 'logro' | 'sistema'; texto: string };
 
 /** Registro del sistema: se arma con los datos en vivo de pacientes y planes */
@@ -52,8 +55,18 @@ function eventos(pacientes: ExpedientePaciente[], planes: PlanNutricional[]): Ev
       const horas = Math.floor((Date.now() - (p.ultimoRegistroTs ?? 0)) / 3_600_000);
       lista.push({ tipo: 'alerta', texto: `${p.nombre} no ha registrado comidas por ${horas >= 72 ? `${Math.floor(horas / 24)} días` : `${horas} horas`} consecutivas.` });
     }
-    if (p.estado === 'Crítico' || p.estado === 'Intervención Requerida') {
-      lista.push({ tipo: 'alerta', texto: `${p.nombre} tiene adherencia crítica (${p.adherencia}%). Revisa su plan.` });
+    // Transiciones de la máquina de estados (HU-2.02) de los últimos 7 días
+    const t = p.transiciones?.length ? p.transiciones[p.transiciones.length - 1] : undefined;
+    if (t && t.fecha >= fechaHace(7) && t.de !== 'Onboarding') {
+      const valores = t.adherencias.map(v => `${v.toLocaleString('es-CL')} %`).join(', ');
+      if (t.a === 'Óptimo') {
+        lista.push({ tipo: 'logro', texto: `${p.nombre} volvió a Óptimo: ${t.motivo.toLowerCase()} (${valores}).` });
+      } else {
+        lista.push({ tipo: 'alerta', texto: `${p.nombre} pasó a ${t.a} el ${diaMes(t.fecha)}: ${t.motivo.toLowerCase()} (${valores}).` });
+      }
+    }
+    if (p.estado === 'Intervención Requerida') {
+      lista.push({ tipo: 'alerta', texto: `${p.nombre} requiere intervención: ajusta su plan para reiniciar sus métricas.` });
     }
   });
   pacientes.forEach(p => {
@@ -143,7 +156,7 @@ export function ProDashboard({ go, profesionalUid, nombre }: ProProps) {
               <Text style={{ color: C.muted, fontSize: 13, paddingVertical: 16 }}>Aún no tienes pacientes. Agrégalos desde USUARIOS.</Text>
             )}
             {!loading && pacientes.length > 0 && filas.length === 0 && (
-              <Text style={{ color: C.muted, fontSize: 13, paddingVertical: 16 }}>Ningún paciente coincide con "{busqueda}".</Text>
+              <Text style={{ color: C.muted, fontSize: 13, paddingVertical: 16 }}>Ningún paciente coincide con “{busqueda}”.</Text>
             )}
 
             {filas.map(p => {

@@ -6,7 +6,7 @@ export interface Alimento {
   proteina: number;
   carbohidratos: number;
   grasas: number;
-  fuente: 'OpenFoodFacts' | 'Manual';
+  fuente: 'OpenFoodFacts' | 'Manual' | 'CatalogoLocal';
 }
 
 // Data Transfer Object (DTO): Contrato JSON exacto de Open Food Facts
@@ -25,4 +25,4 @@ export interface OpenFoodFactsDTO {
       fat_100g?: number;
     };
   };
-}
+}

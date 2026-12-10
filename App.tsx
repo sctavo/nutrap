@@ -7,7 +7,7 @@ import type { UserProfile } from './src/types/models';
 import { AuthService } from './src/services/authService';
 import { PerfilService } from './src/services/firestoreService';
 import {
-  Login, Register, Pending, PlataformaIncorrecta, ROL_DE_PLATAFORMA,
+  Login, Register, Pending, ROL_DE_PLATAFORMA, MENSAJE_PLATAFORMA_INCORRECTA,
   Dashboard, Scanner, Calendar, Profile, Settings,
   ProDashboard, Users, Plans, Reports,
 } from './src/screens';
@@ -24,6 +24,7 @@ export default function App() {
   const [user, setUser]       = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [screen, setScreen]   = useState<Screen>('login');
+  const [avisoLogin, setAvisoLogin] = useState('');
 
   useEffect(() => {
     let dejarDeEscuchar: (() => void) | null = null;
@@ -43,6 +44,14 @@ export default function App() {
       // plan, metas) llegan solos, sin cerrar sesión.
       let primeraCarga = true;
       dejarDeEscuchar = PerfilService.escuchar(firebaseUser.uid, (profile) => {
+        // Cuenta de la otra plataforma (web = nutricionistas, móvil = pacientes):
+        // se cierra la sesión y se muestra el mensaje exacto de la HU-3.01.
+        if (profile.rol !== ROL_DE_PLATAFORMA) {
+          setAvisoLogin(MENSAJE_PLATAFORMA_INCORRECTA);
+          AuthService.logout();
+          return;
+        }
+        setAvisoLogin('');
         setUser(profile);
         if (primeraCarga) {
           setScreen(pantallaInicial(profile));
@@ -83,15 +92,11 @@ export default function App() {
       }
       return (
         <Login
-          onLogin={(p) => { setUser(p); setScreen(pantallaInicial(p)); }}
-          goRegister={() => go('register')}
+          onLogin={(p) => { setAvisoLogin(''); setUser(p); setScreen(pantallaInicial(p)); }}
+          goRegister={() => { setAvisoLogin(''); go('register'); }}
+          aviso={avisoLogin}
         />
       );
-    }
-
-    /* ── Cuenta de otra plataforma: web = nutricionistas, móvil = pacientes ── */
-    if (user.rol !== ROL_DE_PLATAFORMA) {
-      return <PlataformaIncorrecta nombre={user.nombre} onLogout={logout} />;
     }
 
     /* ── Paciente pendiente de asociación ── */

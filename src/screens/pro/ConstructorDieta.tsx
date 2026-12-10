@@ -1,11 +1,12 @@
 // Portal web — constructor de la dieta semanal del plan activo de un paciente
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable } from 'react-native';
 import { C, styles } from '../../constants/theme';
 import { Title, Card, Button } from '../../components';
 import { PlanService } from '../../services/firestoreService';
 import type { PlanNutricional, DietaSemanal, ComidaPlanificada, TipoComida } from '../../types/models';
 import { Aviso } from '../shared';
+import { desviacionPct, diasFueraDeTolerancia, formatoPct, TOLERANCIA_DESVIACION_PCT } from '../../domain/reglasPlan';
 
 const DIAS = ['LUNES', 'MARTES', 'MIÉRCOLES', 'JUEVES', 'VIERNES', 'SÁBADO', 'DOMINGO'];
 const TIPOS: TipoComida[] = ['DESAYUNO', 'COLACIÓN', 'ALMUERZO', 'ONCE', 'CENA'];
@@ -18,7 +19,8 @@ const totalDia = (lista?: ComidaPlanificada[]) => (lista ?? []).reduce((s, c) =>
 
 export function ConstructorDieta({ plan }: { plan: PlanNutricional | null }) {
   const [dia, setDia] = useState<Dia>('0');
-  const [dieta, setDieta] = useState<DietaSemanal>({});
+  // Se inicializa con la dieta guardada; al cambiar de plan, Plans.tsx lo vuelve a montar (key)
+  const [dieta, setDieta] = useState<DietaSemanal>(() => plan?.dieta ?? {});
   const [cambios, setCambios] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState({ text: '', ok: false });
@@ -28,13 +30,6 @@ export function ConstructorDieta({ plan }: { plan: PlanNutricional | null }) {
   const [hora, setHora] = useState('');
   const [descripcion, setDescripcion] = useState('');
   const [kcal, setKcal] = useState('');
-
-  // Al cambiar de paciente/plan se carga su dieta guardada
-  useEffect(() => {
-    setDieta(plan?.dieta ?? {});
-    setCambios(false);
-    setAviso({ text: '', ok: false });
-  }, [plan?.id]);
 
   if (!plan) {
     return (
@@ -47,7 +42,10 @@ export function ConstructorDieta({ plan }: { plan: PlanNutricional | null }) {
 
   const comidas = ordenar(dieta[dia] ?? []);
   const total = totalDia(comidas);
-  const diferencia = plan.calorias > 0 ? Math.abs(total - plan.calorias) / plan.calorias : 1;
+  // Regla HU-2.01: cada día con comidas debe quedar a ±5 % de la meta del plan
+  const desviacion = desviacionPct(total, plan.calorias);
+  const fuera = diasFueraDeTolerancia(dieta, plan.calorias);
+  const bloqueado = fuera.length > 0;
 
   const actualizar = (nueva: DietaSemanal) => { setDieta(nueva); setCambios(true); setAviso({ text: '', ok: false }); };
 
@@ -73,6 +71,7 @@ export function ConstructorDieta({ plan }: { plan: PlanNutricional | null }) {
   };
 
   const guardar = async () => {
+    if (bloqueado) return; // el botón ya está deshabilitado; doble resguardo
     setGuardando(true);
     try {
       await PlanService.guardarDieta(plan, dieta);
@@ -92,7 +91,7 @@ export function ConstructorDieta({ plan }: { plan: PlanNutricional | null }) {
         </View>
         <View style={styles.row}>
           <Button label="COPIAR DÍA A TODA LA SEMANA" onPress={copiarATodaLaSemana} ghost/>
-          <Button label={guardando ? 'GUARDANDO...' : cambios ? 'GUARDAR DIETA •' : 'GUARDAR DIETA'} onPress={guardar}/>
+          <Button label={guardando ? 'GUARDANDO...' : cambios ? 'GUARDAR DIETA •' : 'GUARDAR DIETA'} onPress={guardar} disabled={bloqueado || guardando}/>
         </View>
       </View>
 
@@ -105,11 +104,35 @@ export function ConstructorDieta({ plan }: { plan: PlanNutricional | null }) {
           return (
             <Pressable key={d} onPress={() => setDia(d)} style={[styles.day, activo && styles.dayActive, { gap: 2 }]}>
               <Text style={[styles.dayText, activo && { color: '#000' }]}>{nombre}</Text>
-              <Text style={[styles.dayText, { color: activo ? '#000' : n ? C.lime : C.dim }]}>{n ? `${n} comidas` : 'vacío'}</Text>
+              {(() => {
+                const malo = fuera.find(f => f.dia === d);
+                return (
+                  <Text style={[styles.dayText, { color: activo ? '#000' : malo ? C.red : n ? C.lime : C.dim }]}>
+                    {malo ? `⚠ ${formatoPct(malo.desviacionPct)}` : n ? `${n} comidas` : 'vacío'}
+                  </Text>
+                );
+              })()}
             </Pressable>
           );
         })}
       </View>
+
+      {/* Advertencia de desviación: se anuncia de inmediato a lectores de pantalla (TC-USAB-02) */}
+      {bloqueado && (
+        <View
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          style={{ borderWidth: 1, borderColor: C.red, borderRadius: 8, padding: 12, gap: 4 }}
+        >
+          <Text style={{ color: C.red, fontWeight: '900', fontSize: 12, letterSpacing: 0.5 }}>
+            NO SE PUEDE GUARDAR: DESVIACIÓN CALÓRICA MAYOR A {TOLERANCIA_DESVIACION_PCT} %
+          </Text>
+          <Text style={styles.body}>
+            {fuera.map(f => `${f.nombre} (${f.totalKcal} kcal, ${formatoPct(f.desviacionPct)})`).join(' · ')}
+            {` — ajusta porciones o comidas hasta quedar entre ${Math.ceil(plan.calorias * 0.95)} y ${Math.floor(plan.calorias * 1.05)} kcal por día.`}
+          </Text>
+        </View>
+      )}
 
       {/* Comidas del día */}
       {comidas.length === 0 && <Text style={styles.listLine}>Sin comidas para el {DIAS[Number(dia)].toLowerCase()}. Añade la primera abajo.</Text>}
@@ -125,9 +148,10 @@ export function ConstructorDieta({ plan }: { plan: PlanNutricional | null }) {
           <Text style={styles.body}>{c.descripcion}</Text>
         </View>
       ))}
-      <Text style={[styles.cardLabel, { color: comidas.length === 0 ? C.muted : diferencia <= 0.1 ? C.lime : C.red }]}>
+      <Text style={[styles.cardLabel, { color: comidas.length === 0 ? C.muted : desviacion <= TOLERANCIA_DESVIACION_PCT ? C.lime : C.red }]}>
         TOTAL DEL {DIAS[Number(dia)]}: {total} / {plan.calorias} KCAL DEL PLAN
-        {comidas.length > 0 && diferencia > 0.1 ? (total > plan.calorias ? ' · SE PASA DE LA META' : ' · BAJO LA META') : ''}
+        {comidas.length > 0 ? ` · DESVIACIÓN ${formatoPct(desviacion)}` : ''}
+        {comidas.length > 0 && desviacion > TOLERANCIA_DESVIACION_PCT ? (total > plan.calorias ? ' · SE PASA DE LA META' : ' · BAJO LA META') : ''}
       </Text>
 
       {/* Nueva comida */}

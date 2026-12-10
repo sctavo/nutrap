@@ -15,6 +15,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { USAR_CLOUD_FUNCTIONS, llamarGuardarPlan } from '../config/funciones';
 import type {
   UserProfile,
   MetaNutricional,
@@ -22,9 +23,11 @@ import type {
   RegistroAlimento,
   ExpedientePaciente,
   PlanNutricional,
-  EstadoAdherencia,
   DietaSemanal,
 } from '../types/models';
+import {
+  evaluarAdherencia, promedioAdherencia, serieDiaria, inicioEvaluacion, DIAS_PROMEDIO,
+} from '../domain/adherencia';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -43,25 +46,6 @@ export function hoy(): string {
 export function kcalDeHoy(e: ExpedientePaciente): number {
   return e.fechaUltimoRegistro === hoy() ? (e.kcalHoy ?? 0) : 0;
 }
-
-// ─── Adherencia ───────────────────────────────────────────────────────────────
-/**
- * Adherencia de un día = qué tan cerca estuvo el paciente de su meta calórica.
- *   100% si comió exactamente la meta; baja 1 punto por cada 1% de desvío
- *   (por exceso o por defecto); mínimo 0.
- */
-function puntajeDia(kcal: number, objetivo: number): number {
-  if (objetivo <= 0) return 0;
-  return Math.max(0, Math.round(100 - (Math.abs(kcal - objetivo) / objetivo) * 100));
-}
-
-function estadoPorAdherencia(a: number): EstadoAdherencia {
-  if (a >= 80) return 'Óptimo';
-  if (a >= 60) return 'Riesgo';
-  return 'Crítico';
-}
-
-const DIAS_ADHERENCIA = 7;
 
 /** Meta de agua diaria por defecto (8 vasos de 250 ml) */
 export const META_AGUA_ML = 2000;
@@ -164,33 +148,24 @@ export const ConsumoService = {
     return (await getDocs(q)).docs.map(d => normalizar(d.data(), d.id));
   },
 
+  /**
+   * Agrega un alimento al día de hoy con UNA sola escritura atómica
+   * (TC-INTEG-03): arrayUnion para el registro e increment para los totales.
+   * No se lee el documento antes, así dos registros simultáneos (dos
+   * dispositivos, doble toque) nunca se pisan ni pierden calorías.
+   * Funciona igual si el día no existe o si solo tenía agua/peso (merge).
+   */
   async agregarAlimento(uid: string, alimento: RegistroAlimento): Promise<void> {
     const fecha = hoy();
-    const ref   = doc(db, 'consumo', uid, 'diario', fecha);
-    const snap  = await getDoc(ref);
-
-    if (snap.exists() && snap.data().registros) {
-      const actual = normalizar(snap.data(), fecha);
-      await updateDoc(ref, {
-        registros:          arrayUnion(alimento),
-        totalCalorias:      actual.totalCalorias      + alimento.calorias,
-        totalProteina:      actual.totalProteina      + alimento.proteina,
-        totalCarbohidratos: actual.totalCarbohidratos + alimento.carbohidratos,
-        totalGrasas:        actual.totalGrasas        + alimento.grasas,
-        actualizadoEn:      serverTimestamp(),
-      });
-    } else {
-      // merge: conserva agua/peso si el día ya existía sin alimentos
-      await setDoc(ref, {
-        fecha,
-        registros:          [alimento],
-        totalCalorias:      alimento.calorias,
-        totalProteina:      alimento.proteina,
-        totalCarbohidratos: alimento.carbohidratos,
-        totalGrasas:        alimento.grasas,
-        creadoEn:           serverTimestamp(),
-      }, { merge: true });
-    }
+    await setDoc(doc(db, 'consumo', uid, 'diario', fecha), {
+      fecha,
+      registros:          arrayUnion(alimento),
+      totalCalorias:      increment(alimento.calorias),
+      totalProteina:      increment(alimento.proteina),
+      totalCarbohidratos: increment(alimento.carbohidratos),
+      totalGrasas:        increment(alimento.grasas),
+      actualizadoEn:      serverTimestamp(),
+    }, { merge: true });
 
     // Avisar al nutricionista (su portal escucha el expediente en tiempo real)
     await ExpedienteService.actualizarSeguimiento(uid, alimento.nombre);
@@ -217,54 +192,80 @@ export const ExpedienteService = {
   },
 
   /**
-   * Recalcula el seguimiento del paciente y lo guarda en su expediente:
-   *  - kcal de hoy y último alimento registrado
-   *  - adherencia = promedio de los últimos 7 días COMPLETOS con registros
-   *    (hoy no cuenta porque el día aún está en curso)
-   *  - estado según la adherencia (Óptimo ≥80, Riesgo ≥60, Crítico <60)
+   * Actualiza el seguimiento del día (lo llama la app al registrar comida o peso)
+   * y luego recalcula la adherencia. El portal lo escucha en tiempo real.
    */
   async actualizarSeguimiento(uid: string, ultimoAlimento?: string): Promise<void> {
-    const ref  = doc(db, 'expedientes', uid);
-    const exp  = await getDoc(ref);
-    if (!exp.exists()) return; // paciente aún no asociado
+    const ref = doc(db, 'expedientes', uid);
+    if (!(await getDoc(ref)).exists()) return; // paciente aún no asociado
 
-    const objetivo = (exp.data() as ExpedientePaciente).caloriasObjetivo;
-    const q    = query(collection(db, 'consumo', uid, 'diario'), where('fecha', '>=', fechaHace(DIAS_ADHERENCIA)));
-    const dias = (await getDocs(q)).docs.map(d => normalizar(d.data(), d.id));
-
-    const hoyStr    = hoy();
-    const delDia    = dias.find(d => d.fecha === hoyStr);
-    const completos = dias.filter(d => d.fecha < hoyStr && d.registros.length > 0);
-
-    const cambios: Partial<ExpedientePaciente> = {
-      kcalHoy:             delDia?.totalCalorias ?? 0,
-      fechaUltimoRegistro: hoyStr,
-      ultimoRegistroTs:    Date.now(),
-    };
-    if (ultimoAlimento) cambios.ultimoAlimento = ultimoAlimento;
-
-    if (completos.length > 0) {
-      const adherencia = Math.round(
-        completos.reduce((s, d) => s + puntajeDia(d.totalCalorias, objetivo), 0) / completos.length,
-      );
-      cambios.adherencia = adherencia;
-      cambios.estado     = estadoPorAdherencia(adherencia);
+    // Solo cuenta como "último registro" si de verdad se registró un alimento
+    if (ultimoAlimento) {
+      const hoyStr = hoy();
+      const delDia = await getDoc(doc(db, 'consumo', uid, 'diario', hoyStr));
+      await updateDoc(ref, {
+        kcalHoy:             normalizar(delDia.exists() ? delDia.data() : null, hoyStr).totalCalorias,
+        fechaUltimoRegistro: hoyStr,
+        ultimoRegistroTs:    Date.now(),
+        ultimoAlimento,
+      });
     }
 
-    await updateDoc(ref, cambios);
+    await ExpedienteService.recalcularAdherencia(uid);
   },
 
-  /** Busca un usuario (paciente pendiente) por email */
-  async buscarPacientePorEmail(email: string): Promise<UserProfile | null> {
-    const q    = query(
-      collection(db, 'users'),
-      where('email', '==', email.trim().toLowerCase()),
-      where('rol', '==', 'PACIENTE'),
-    );
-    const snap = await getDocs(q);
-    if (snap.empty) return null;
-    const d = snap.docs[0];
-    return { uid: d.id, ...d.data() } as UserProfile;
+  /**
+   * Recalcula estado y porcentaje de adherencia con la máquina de estados de la
+   * HU-2.02 (src/domain/adherencia.ts), usando los días completos hasta ayer.
+   * Es idempotente: siempre parte desde `metricasDesde` con `estadoInicial`.
+   * La llaman la app del paciente, el portal (si el expediente está
+   * desactualizado) y la Cloud Function programada calcularAdherencia.
+   */
+  async recalcularAdherencia(uid: string): Promise<void> {
+    const ref  = doc(db, 'expedientes', uid);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const e = snap.data() as ExpedientePaciente;
+
+    const ayer   = fechaHace(1);
+    const desde  = inicioEvaluacion(e.metricasDesde ?? e.fechaIngreso, ayer);
+    // El porcentaje mostrado usa siempre los últimos 7 días, aunque se hayan reiniciado las métricas
+    const desdeConsulta = desde < fechaHace(DIAS_PROMEDIO) ? desde : fechaHace(DIAS_PROMEDIO);
+    const q = query(collection(db, 'consumo', uid, 'diario'), where('fecha', '>=', desdeConsulta), where('fecha', '<=', ayer));
+    const consumos = (await getDocs(q)).docs.map(d => normalizar(d.data(), d.id));
+
+    const serie = serieDiaria(consumos, desdeConsulta, ayer, e.caloriasObjetivo);
+    const { estado, transiciones } = evaluarAdherencia(serie.filter(d => d.fecha >= desde), e.estadoInicial ?? 'Onboarding');
+
+    await updateDoc(ref, {
+      estado,
+      adherencia:    promedioAdherencia(serie) ?? 0,
+      transiciones:  transiciones.slice(-20),
+      evaluadoHasta: ayer,
+    });
+  },
+
+  /**
+   * Busca un paciente por email para asociarlo.
+   * Por las reglas de seguridad, un nutricionista solo puede ver pacientes
+   * SIN nutricionista o que ya son suyos; los de otros profesionales no
+   * aparecen (no se revela que existen).
+   */
+  async buscarPacientePorEmail(email: string, profesionalUid: string): Promise<{ paciente: UserProfile; yaEsMio: boolean } | null> {
+    const buscar = async (dueno: string | null) => {
+      const q = query(
+        collection(db, 'users'),
+        where('email', '==', email.trim().toLowerCase()),
+        where('rol', '==', 'PACIENTE'),
+        where('profesionalUid', '==', dueno),
+      );
+      const snap = await getDocs(q);
+      return snap.empty ? null : ({ uid: snap.docs[0].id, ...snap.docs[0].data() } as UserProfile);
+    };
+    const disponible = await buscar(null);
+    if (disponible) return { paciente: disponible, yaEsMio: false };
+    const mio = await buscar(profesionalUid);
+    return mio ? { paciente: mio, yaEsMio: true } : null;
   },
 
   /**
@@ -295,6 +296,10 @@ export const ExpedienteService = {
       caloriasObjetivo: paciente.meta?.caloriasObjetivo ?? 2000,
       profesionalUid,
       fechaIngreso:    hoy(),
+      // La adherencia se evalúa desde hoy, partiendo en Onboarding
+      metricasDesde:   hoy(),
+      estadoInicial:   'Onboarding',
+      transiciones:    [],
     };
 
     await setDoc(doc(db, 'expedientes', paciente.uid), expediente, { merge: true });
@@ -355,9 +360,18 @@ export const PlanService = {
       grasasObjetivo:        plan.grasasG,
     };
     batch.update(doc(db, 'users', plan.pacienteUid), { meta });
+    // HU-2.02: al ajustar el plan se reinician las métricas. Un paciente que ya
+    // tenía datos vuelve a Óptimo; uno nuevo sigue en Onboarding.
+    const expediente = (await getDoc(doc(db, 'expedientes', plan.pacienteUid))).data() as ExpedientePaciente | undefined;
+    const estadoReinicio = !expediente || expediente.estado === 'Onboarding' ? 'Onboarding' : 'Óptimo';
     batch.update(doc(db, 'expedientes', plan.pacienteUid), {
       caloriasObjetivo: plan.calorias,
       planActivoId:     ref.id,
+      metricasDesde:    hoy(),
+      estadoInicial:    estadoReinicio,
+      estado:           estadoReinicio,
+      transiciones:     [],
+      evaluadoHasta:    fechaHace(1),
     });
 
     await batch.commit();
@@ -370,6 +384,19 @@ export const PlanService = {
    *  - users/{paciente}.dieta → la app del paciente la recibe en vivo
    */
   async guardarDieta(plan: PlanNutricional, dieta: DietaSemanal): Promise<void> {
+    // Con Cloud Functions desplegadas, el servidor revalida la desviación ±5 %
+    if (USAR_CLOUD_FUNCTIONS) {
+      try {
+        await llamarGuardarPlan(plan.id, dieta);
+        return;
+      } catch (e: any) {
+        if (e?.message === 'DESVIACION_CALORICA_EXCEDIDA') {
+          const d = e.details as { desviacionPct: number; toleranciaPct: number };
+          throw new Error(`El servidor rechazó la dieta: desviación de ${d.desviacionPct} % (máximo ${d.toleranciaPct} %).`);
+        }
+        throw e;
+      }
+    }
     const batch = writeBatch(db);
     batch.update(doc(db, 'planes', plan.id), { dieta });
     batch.update(doc(db, 'users', plan.pacienteUid), { dieta });

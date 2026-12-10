@@ -1,0 +1,4 @@
+node_modules/
+lib/
+# Copia generada del dominio de la app (npm run copiar-dominio)
+src/compartido/

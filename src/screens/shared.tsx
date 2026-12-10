@@ -12,6 +12,14 @@ import type { Screen } from '../types';
 export const ES_WEB = Platform.OS === 'web';
 export const ROL_DE_PLATAFORMA: 'PROFESIONAL' | 'PACIENTE' = ES_WEB ? 'PROFESIONAL' : 'PACIENTE';
 
+/**
+ * Mensajes exactos exigidos por la HU-3.01 (TC-FUNC-13 y TC-FUNC-14)
+ * cuando alguien inicia sesión en la plataforma que no le corresponde.
+ */
+export const MENSAJE_PLATAFORMA_INCORRECTA = ES_WEB
+  ? 'Esta página es exclusiva para profesionales. Por favor, inicie sesión desde la aplicación móvil.'
+  : 'Esta aplicación es exclusiva para pacientes. Por favor, inicie sesión desde la plataforma web.';
+
 /** Acento amarillo de los diseños en Figma (carbohidratos, alertas intermedias) */
 export const AMARILLO = '#ffc400';
 

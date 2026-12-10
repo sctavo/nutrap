@@ -5,7 +5,7 @@ import { C } from '../../constants/theme';
 import type { Screen } from '../../types';
 import type { UserProfile, RegistroAlimento } from '../../types/models';
 import { hoy } from '../../services/firestoreService';
-import { m, Header, BottomNav, KcalRing, MacroCard, AMARILLO } from './ui';
+import { m, Header, BottomNav, KcalRing, MacroCard, AMARILLO, toque } from './ui';
 import { useConsumoDia, META_REFERENCIA } from './useConsumoHoy';
 import { sumarDias, etiquetaDia, fechaLarga, hora } from './fechas';
 import { AguaCard } from './AguaCard';
@@ -15,9 +15,10 @@ import { ComidasPlanificadas } from './ComidasPlanificadas';
 /** Cuántos días hacia adelante se pueden ver las comidas planificadas */
 const DIAS_FUTUROS = 6;
 
-function Flecha({ texto, onPress, disabled = false }: { texto: string; onPress: () => void; disabled?: boolean }) {
+function Flecha({ texto, etiqueta, onPress, disabled = false }: { texto: string; etiqueta: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={[m.iconBtn, { opacity: disabled ? 0.25 : 1 }]}>
+    <Pressable onPress={onPress} disabled={disabled} style={[m.iconBtn, { opacity: disabled ? 0.25 : 1 }]} hitSlop={toque(36)}
+      accessibilityRole="button" accessibilityLabel={etiqueta} accessibilityState={{ disabled }}>
       <Text style={{ color: C.lime, fontSize: 20, fontWeight: '900', marginTop: -2 }}>{texto}</Text>
     </Pressable>
   );
@@ -52,15 +53,15 @@ export function Dashboard({ go, user }: { go: (s: Screen) => void; user: UserPro
       <ScrollView contentContainerStyle={m.content}>
         {/* Selector de día */}
         <View style={m.row}>
-          <Flecha texto="‹" onPress={() => setFecha(f => sumarDias(f, -1))}/>
+          <Flecha texto="‹" etiqueta="Día anterior" onPress={() => setFecha(f => sumarDias(f, -1))}/>
           <View style={{ alignItems: 'center', gap: 2 }}>
-            <Text style={m.title}>{etiquetaDia(fecha, hoyStr)}</Text>
+            <Text style={m.title} accessibilityRole="header">{etiquetaDia(fecha, hoyStr)}</Text>
             <Text style={m.dim}>{fechaLarga(fecha)}</Text>
           </View>
-          <Flecha texto="›" onPress={() => setFecha(f => sumarDias(f, 1))} disabled={fecha >= limite}/>
+          <Flecha texto="›" etiqueta="Día siguiente" onPress={() => setFecha(f => sumarDias(f, 1))} disabled={fecha >= limite}/>
         </View>
         {fecha !== hoyStr && (
-          <Pressable onPress={() => setFecha(hoyStr)} style={{ alignSelf: 'center', marginTop: -6 }}>
+          <Pressable onPress={() => setFecha(hoyStr)} style={{ alignSelf: 'center', marginTop: -6 }} hitSlop={toque(14, 90)} accessibilityRole="button">
             <Text style={[m.valueLime, { fontSize: 10 }]}>VOLVER A HOY</Text>
           </Pressable>
         )}

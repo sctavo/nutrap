@@ -10,12 +10,11 @@ export const META_REFERENCIA: MetaNutricional = {
 
 /** Consumo de un día (yyyy-MM-dd); se actualiza solo y vuelve a null mientras carga otro día */
 export function useConsumoDia(uid: string, fecha: string) {
-  const [consumo, setConsumo] = useState<ConsumoDiario | null>(null);
-  useEffect(() => {
-    setConsumo(null);
-    return ConsumoService.escucharDia(uid, fecha, setConsumo);
-  }, [uid, fecha]);
-  return consumo;
+  const clave = `${uid}/${fecha}`;
+  const [estado, setEstado] = useState<{ clave: string; consumo: ConsumoDiario } | null>(null);
+  useEffect(() => ConsumoService.escucharDia(uid, fecha, consumo => setEstado({ clave: `${uid}/${fecha}`, consumo })), [uid, fecha]);
+  // Mientras llega el dato del día nuevo, devuelve null (no muestra el día anterior)
+  return estado?.clave === clave ? estado.consumo : null;
 }
 
 export const useConsumoHoy = (uid: string) => useConsumoDia(uid, hoy());

@@ -1,5 +1,5 @@
 // App móvil — piezas visuales compartidas (header, barra inferior, anillo, macros, íconos)
-import React, { useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, StyleSheet, Animated, Easing, Platform } from 'react-native';
 import { C } from '../../constants/theme';
 import type { Screen } from '../../types';
@@ -9,6 +9,17 @@ import { AMARILLO } from '../shared';
 export { AMARILLO };
 /** Fondo de la pestaña activa (mismo tono oliva que welcomeGlow del tema) */
 export const OLIVA = '#203000';
+
+/**
+ * Área táctil mínima de 48 dp (Material / WCAG 2.5.5) sin cambiar el diseño:
+ * amplía la zona que recibe el toque alrededor de un control más pequeño.
+ */
+export const TOQUE_MIN = 48;
+export const toque = (alto: number, ancho = alto) => {
+  const v = Math.max(0, Math.ceil((TOQUE_MIN - alto) / 2));
+  const h = Math.max(0, Math.ceil((TOQUE_MIN - ancho) / 2));
+  return { top: v, bottom: v, left: h, right: h };
+};
 
 export const iniciales = (nombre: string) =>
   nombre.split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2);
@@ -80,11 +91,13 @@ export function IconCalendar({ color }: { color: string }) {
 export function Header({ user, go }: { user: UserProfile; go: (s: Screen) => void }) {
   return (
     <View style={m.header}>
-      <Pressable onPress={() => go('profile')} style={m.avatar}>
+      <Pressable onPress={() => go('profile')} style={m.avatar} hitSlop={toque(36)}
+        accessibilityRole="button" accessibilityLabel={`Ver perfil de ${user.nombre}`}>
         <Text style={m.avatarText}>{iniciales(user.nombre)}</Text>
       </Pressable>
-      <Text style={m.headerBrand}>NUTRAP</Text>
-      <Pressable onPress={() => go('settings')} style={m.iconBtn}>
+      <Text style={m.headerBrand} accessibilityRole="header">NUTRAP</Text>
+      <Pressable onPress={() => go('settings')} style={m.iconBtn} hitSlop={toque(36)}
+        accessibilityRole="button" accessibilityLabel="Ajustes">
         <Text style={{ color: C.muted, fontSize: 17 }}>{'⚙︎'}</Text>
       </Pressable>
     </View>
@@ -100,11 +113,12 @@ const TABS: { id: Screen; label: string; Icon: (p: { color: string }) => React.R
 
 export function BottomNav({ active, go }: { active?: Screen; go: (s: Screen) => void }) {
   return (
-    <View style={m.nav}>
+    <View style={m.nav} accessibilityRole="tablist">
       {TABS.map(({ id, label, Icon }) => {
         const on = active === id;
         return (
-          <Pressable key={id} onPress={() => go(id)} style={[m.navItem, on && m.navActive]}>
+          <Pressable key={id} onPress={() => go(id)} style={[m.navItem, on && m.navActive]} hitSlop={toque(41, 80)}
+            accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label.toLowerCase()}>
             <Icon color={on ? C.lime : C.muted}/>
             <Text style={[m.navText, on && { color: C.lime }]}>{label}</Text>
           </Pressable>
@@ -132,10 +146,10 @@ export function KcalRing({ value, meta, size, compacto = false }: { value: numbe
   const color = meta > 0 && value > meta * 1.1 ? AMARILLO : C.lime;
 
   // 0 → 360 grados, animado cada vez que cambia el consumo
-  const grados = useRef(new Animated.Value(0)).current;
+  const [grados] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(grados, { toValue: progreso * 360, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
-  }, [progreso]);
+  }, [grados, progreso]);
 
   // El arco (bordes superior + derecho) va de 315° a 135°; girado +45° cubre la mitad derecha (0°–180°).
   //  - mitad derecha:   parte escondida a la izquierda (-135°) y gira hasta 45° → muestra 0–50%
@@ -153,8 +167,14 @@ export function KcalRing({ value, meta, size, compacto = false }: { value: numbe
   };
   const mitad = { position: 'absolute' as const, top: 0, width: size / 2, height: size, overflow: 'hidden' as const };
 
+  // Lectores de pantalla (TalkBack / VoiceOver): el anillo se anuncia como barra de progreso
+  const pct = meta > 0 ? Math.round((value / meta) * 100) : 0;
+  const descripcion = `Calorías consumidas: ${Math.round(value)} de ${meta} kilocalorías, ${pct} por ciento de la meta` +
+    (meta > 0 && value > meta * 1.1 ? '. Superaste la meta en más de 10 por ciento' : '');
+
   return (
-    <View style={{ width: size, height: size }}>
+    <View style={{ width: size, height: size }} accessible accessibilityRole="progressbar" accessibilityLabel={descripcion}
+      accessibilityValue={{ min: 0, max: Math.max(meta, 1), now: Math.min(Math.round(value), Math.max(meta, 1)), text: `${pct} %` }}>
       {/* pista */}
       <View style={{ position: 'absolute', width: size, height: size, borderRadius: size / 2, borderWidth: grosor, borderColor: C.panel2 }}/>
       {/* 0–50%: mitad derecha */}
@@ -190,7 +210,7 @@ export function KcalRing({ value, meta, size, compacto = false }: { value: numbe
 export function MacroCard({ label, actual, meta, color }: { label: string; actual: number; meta: number; color: string }) {
   const pct = meta > 0 ? Math.min(100, (actual / meta) * 100) : 0;
   return (
-    <View style={m.card}>
+    <View style={m.card} accessible accessibilityLabel={`${label}: ${Math.round(actual)} de ${meta} gramos`}>
       <View style={m.row}>
         <Text style={m.label}>{label}</Text>
         <Text style={m.valueLime}>{Math.round(actual)} / {meta}G</Text>

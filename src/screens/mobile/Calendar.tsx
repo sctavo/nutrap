@@ -1,5 +1,5 @@
 // App móvil — calendario: semana actual, consumo semanal, resumen y consistencia del mes
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
 import { C } from '../../constants/theme';
 import type { Screen } from '../../types';
@@ -37,7 +37,8 @@ export function Calendar({ go, user }: { go: (s: Screen) => void; user: UserProf
 
   const enMeta = (kcal?: number) => kcal !== undefined && Math.abs(kcal - meta) / meta <= TOLERANCIA;
 
-  const resumen = useMemo(() => {
+  // Cálculo liviano (≤ 31 días): no necesita memorizarse
+  const resumen = (() => {
     if (!kcalPorDia) return null;
     const fechasMes = Array.from({ length: diaHoy }, (_, i) => `${hoyStr.slice(0, 8)}${String(i + 1).padStart(2, '0')}`);
     const registrados = fechasMes.filter(f => kcalPorDia[f] !== undefined);
@@ -46,7 +47,7 @@ export function Calendar({ go, user }: { go: (s: Screen) => void; user: UserProf
     let racha = 0, mejor = 0;
     fechasMes.forEach(f => { racha = enMeta(kcalPorDia[f]) ? racha + 1 : 0; mejor = Math.max(mejor, racha); });
     return { promedio, enMetaCount, mejor };
-  }, [kcalPorDia, meta]);
+  })();
 
   const escala = meta * 1.4; // la línea de meta queda a ~70% del alto del gráfico
 
