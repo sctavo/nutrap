@@ -69,6 +69,12 @@ export interface ExpedientePaciente {
   fechaIngreso:    string;
   planActivoId?:   string;
 
+  // Datos antropométricos que registra el nutricionista (HU-2.03)
+  cintura?:            number;   // cm (0 = no medida)
+  notas?:              string;   // observaciones del control
+  antropometriaFecha?: string;   // yyyy-MM-dd del último control
+  historialPeso?:      { fecha: string; kg: number }[];
+
   // Seguimiento — lo actualiza la app del paciente cada vez que registra un alimento
   kcalHoy?:             number;   // total del día indicado en fechaUltimoRegistro
   fechaUltimoRegistro?: string;   // yyyy-MM-dd

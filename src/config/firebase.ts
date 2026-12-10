@@ -7,8 +7,8 @@
  *     tu proyecto en Firebase Console → Configuración del proyecto → "Tu aplicación".
  */
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
+import { crearAuth } from './crearAuth';
 
 const firebaseConfig = {
   apiKey: "AIzaSyDyrLzv0jBgQSwIJY-s-YBEfhis7QDWzhc",
@@ -22,8 +22,12 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
-/** Firebase Authentication */
-export const auth = getAuth(app);
+/**
+ * Firebase Authentication.
+ * En el celular la sesión se guarda en AsyncStorage (crearAuth.native.ts), así
+ * el paciente no tiene que volver a iniciar sesión cada vez que abre la app.
+ */
+export const auth = crearAuth(app);
 
 /** Cloud Firestore */
 export const db = getFirestore(app);

@@ -156,9 +156,11 @@ service cloud.firestore {
         ||
         // El paciente actualiza su seguimiento al registrar comida o peso
         // (temporal: en el Sprint 2 lo hará la Cloud Function calcularAdherencia)
+        // y su nombre cuando lo edita en su perfil
         (esDueno(uid) && soloCambia([
           'kcalHoy', 'fechaUltimoRegistro', 'ultimoAlimento', 'ultimoRegistroTs',
-          'adherencia', 'estado', 'transiciones', 'evaluadoHasta', 'peso']));
+          'adherencia', 'estado', 'transiciones', 'evaluadoHasta', 'peso', 'nombre'])
+          && textoNoVacio(request.resource.data.nombre, 80));
 
       allow delete: if false;
     }

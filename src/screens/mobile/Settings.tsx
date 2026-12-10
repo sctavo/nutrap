@@ -8,13 +8,15 @@ import { m, Header, BottomNav } from './ui';
 import { resumenMetricas, escucharMetricas } from '../../services/metricas';
 import { formatoMs } from '../../domain/metricas';
 
-const interruptor = (value: boolean, onChange: (v: boolean) => void, etiqueta: string) => (
-  <Switch value={value} onValueChange={onChange} accessibilityLabel={etiqueta} trackColor={{ true: C.lime, false: C.panel2 }} thumbColor={value ? C.bg : C.muted}/>
+/** Opciones que todavía no están implementadas: se muestran deshabilitadas para no engañar al usuario */
+const interruptor = (value: boolean, etiqueta: string) => (
+  <Switch value={value} disabled accessibilityLabel={`${etiqueta}, disponible próximamente`} accessibilityState={{ disabled: true }}
+    trackColor={{ true: C.lime, false: C.panel2 }} thumbColor={value ? C.bg : C.muted} style={{ opacity: 0.4 }}/>
 );
 
+const proximamente = <Text style={[m.dim, { color: C.muted }]}>Próximamente</Text>;
+
 export function Settings({ go, user, onLogout }: { go: (s: Screen) => void; user: UserProfile; onLogout: () => Promise<void> }) {
-  const [oscuro, setOscuro] = useState(true);
-  const [push, setPush]     = useState(true);
   // Se vuelve a dibujar cada vez que se registra una medición nueva
   const [, setVersion] = useState(0);
   useEffect(() => escucharMetricas(() => setVersion(v => v + 1)), []);
@@ -28,23 +30,29 @@ export function Settings({ go, user, onLogout }: { go: (s: Screen) => void; user
 
         <Text style={m.sectionLime}>APARIENCIA</Text>
         <View style={[m.card, m.row, { paddingVertical: 10 }]}>
-          <Text style={m.label}>MODO OSCURO / CLARO</Text>
-          {interruptor(oscuro, setOscuro, 'Modo oscuro')}
+          <View style={{ gap: 2 }}>
+            <Text style={m.label}>MODO OSCURO / CLARO</Text>
+            {proximamente}
+          </View>
+          {interruptor(true, 'Modo claro')}
         </View>
 
         <Text style={m.sectionMuted}>PREFERENCIAS</Text>
         <View style={[m.card, { paddingVertical: 2, gap: 0 }]}>
           <View style={m.rowLine}>
-            <Text style={m.labelSm}>Notificaciones push</Text>
-            {interruptor(push, setPush, 'Notificaciones push')}
+            <View style={{ gap: 2 }}>
+              <Text style={m.labelSm}>Notificaciones push</Text>
+              {proximamente}
+            </View>
+            {interruptor(false, 'Notificaciones push')}
           </View>
           <View style={m.rowLine}>
             <Text style={m.labelSm}>Unidades de medida</Text>
-            <Text style={m.valueLime}>MÉTRICO (KG)  ›</Text>
+            <Text style={m.valueLime}>MÉTRICO (KG)</Text>
           </View>
           <View style={[m.rowLine, { borderBottomWidth: 0 }]}>
             <Text style={m.labelSm}>Idioma</Text>
-            <Text style={m.muted}>Español  ›</Text>
+            <Text style={m.muted}>Español</Text>
           </View>
         </View>
 

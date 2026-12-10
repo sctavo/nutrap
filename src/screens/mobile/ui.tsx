@@ -56,6 +56,7 @@ export const m = StyleSheet.create({
   btnLimeText: { color: '#000', fontSize: 11, fontWeight: '900', letterSpacing: 1 },
   btnGhost:     { borderWidth: 1, borderColor: C.line, borderRadius: 8, paddingVertical: 13, alignItems: 'center' },
   btnGhostText: { color: C.muted, fontSize: 11, fontWeight: '900', letterSpacing: 1 },
+  input:     { color: C.white, backgroundColor: C.panel2, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 11, fontSize: 14, borderWidth: 1, borderColor: C.panel2, minWidth: 0 },
 
   nav:         { position: 'absolute', left: 0, right: 0, bottom: 0, height: 76, paddingBottom: 8, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', backgroundColor: C.bg, borderTopWidth: 1, borderColor: C.line },
   navItem:     { alignItems: 'center', gap: 5, paddingVertical: 8, paddingHorizontal: 16, borderRadius: 12 },
