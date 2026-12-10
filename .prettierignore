@@ -1,0 +1,4 @@
+node_modules/
+coverage/
+functions/lib/
+functions/src/compartido/
