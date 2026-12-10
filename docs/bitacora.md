@@ -317,6 +317,71 @@ Antes de la defensa (10 y 11 de diciembre) se revisó el proyecto contra la plan
 - [ ] Commit y push de todo a `MAPA`, junto con los pasos pendientes del Sprint 2.
 - [ ] Decidir si se ajusta el gris tenue de la paleta.
 
+## Cierre de alcance de la Entrega 1 (10 de diciembre de 2026, madrugada)
+
+Se compararon las historias de usuario y los casos de uso de la Entrega 1 con lo implementado. HU-1.01, 1.02, 1.03 y 3.01 estaban completas. Faltaban la gestión de expedientes (HU-2.03), el reporte PDF, la edición de perfil y la sesión persistente. Se implementó todo lo que no requiere servidor propio ni plan Blaze.
+
+### 1. HU-2.03 · Gestión de expedientes
+- **Antes:** el expediente solo se creaba al asociar al paciente, con peso y talla en 0, y nadie podía editarlo.
+- **Ahora:** en USUARIOS cada paciente tiene el botón EXPEDIENTE. Abre un formulario para registrar un control:
+  - peso, talla y cintura (opcional);
+  - notas del control;
+  - IMC calculado en vivo con la clasificación de la OMS.
+- Al guardar se actualiza el expediente, el peso queda en un historial (se muestran los últimos 5 controles) y **se vuelve a calcular la adherencia**, como pide el segundo escenario de la HU.
+- **Invitación por correo:** si el correo buscado no tiene cuenta, aparece ENVIAR INVITACIÓN. Abre el correo del nutricionista con un mensaje listo (enlace `mailto:`), sin servidor de correo. Se eligió así porque enviar desde el sistema requiere una Cloud Function o un servicio externo.
+- La lista de pacientes muestra el IMC junto al peso.
+- Validaciones en `src/domain/expediente.ts`:
+  - peso de 25 a 300 kg, talla de 100 a 250 cm, cintura de 40 a 200 cm, notas de hasta 500 caracteres;
+  - detecta el error típico de escribir la talla en metros.
+- Pruebas: `tests/unit/expediente.test.ts`.
+- Archivos: `src/screens/pro/EditorExpediente.tsx` (nuevo), `Users.tsx`, `ExpedienteService.actualizarAntropometria`, tipo `ExpedientePaciente` (cintura, notas, antropometriaFecha, historialPeso).
+
+### 2. Reporte PDF (caso de uso «Generar Reportes PDF»)
+- Botón **DESCARGAR PDF** en REPORTES (solo en el portal web). Arma un documento imprimible con fondo blanco:
+  - indicadores de la cohorte;
+  - gráfico de adherencia de 14 días;
+  - pacientes por estado y cumplimiento de macros;
+  - tabla por paciente con estado, adherencia, meta, peso, IMC y último registro.
+- Se abre el diálogo de impresión del navegador y se elige «Guardar como PDF».
+- Se descartó una librería de PDF (más peso en el bundle) y generarlo en el servidor (requiere Blaze). Cumple el requisito de menos de 2 segundos porque se arma en el navegador.
+- Archivos: `src/domain/reporteImprimible.ts` (lógica pura, escapa los nombres) con `tests/unit/reporteImprimible.test.ts`, y `src/screens/pro/imprimir.ts` (iframe oculto, para que no lo bloquee el bloqueador de ventanas emergentes).
+- Verificado convirtiendo un reporte de ejemplo a PDF con Chrome: cabe en una página carta.
+
+### 3. Sesión persistente (gestor de sesiones)
+- **Antes:** en el celular la sesión de Firebase quedaba solo en memoria, y el paciente tenía que iniciar sesión cada vez que abría la app.
+- **Ahora:** en Android e iOS se usa `initializeAuth` con `getReactNativePersistence(AsyncStorage)`.
+  - Metro elige `src/config/crearAuth.native.ts` en el celular y `crearAuth.ts` en la web y en el seed (Node), que siguen con `getAuth`.
+  - El tipo de `getReactNativePersistence` se declaró en `src/types/firebase-rn.d.ts`, porque los tipos públicos de Firebase no lo incluyen.
+- Dependencia nueva: `@react-native-async-storage/async-storage` 2.2.0 (la versión de Expo SDK 58).
+- Verificado con `expo export --platform android`: el bundle usa la versión React Native de `@firebase/auth`, una sola copia.
+
+### 4. Gestionar perfil y ajustes
+- **EDITAR PERFIL** ya no lleva a Ajustes: abre un formulario para cambiar el nombre (de 2 a 80 caracteres). El perfil muestra el peso actual.
+- El nombre también se copia al expediente para que el nutricionista lo vea actualizado. Para eso las reglas permiten que el paciente cambie `nombre` en su expediente, sin dejarlo vacío.
+- En AJUSTES, el modo claro y las notificaciones push aparecen deshabilitados con el texto «Próximamente», porque no están implementados. Se quitaron las flechas «›» de unidades e idioma, que daban a entender que se podían tocar.
+
+### Reglas de Firestore
+- Cambio: el paciente puede actualizar `nombre` en su expediente (no vacío, máximo 80 caracteres).
+- 2 casos nuevos en `tests/reglas/reglas.test.ts`, que suman 31: cambio de nombre y control antropométrico solo del nutricionista.
+- **Hay que volver a publicar `firestore.rules`.** Si no se publica, todo funciona igual, pero el nombre editado no llega al portal.
+
+### Verificación
+- `tsc` estricto: 0 errores · ESLint: 0 problemas · Prettier: OK.
+- **129 pruebas aprobadas** (8 suites). Cobertura: 94,5 % sentencias, 91,9 % ramas, 97,2 % funciones, 99,2 % líneas.
+- La exportación de producción compila en web y en Android.
+- No se probó contra Firebase real desde este entorno: hay que revisar en el ensayo el formulario de expediente, la invitación, el PDF, la edición de nombre y la sesión persistente (cerrar la app y volver a abrirla).
+
+### Pendiente para la usuaria
+- [ ] `npm install` (instala AsyncStorage) y commit del `package-lock.json`. **Sin esto la app del celular no compila.**
+- [ ] Publicar `firestore.rules`.
+- [ ] Ensayar los flujos nuevos.
+
+### Queda fuera del alcance (trabajo futuro)
+- **Notificaciones push** (HU-2.01 y HU-2.02): no funcionan en Expo Go desde SDK 53. Requieren una build propia (EAS) y una Cloud Function. Mientras tanto, el paciente recibe los cambios del plan en tiempo real y el nutricionista ve las alertas en el panel.
+- **Envío automático del correo de invitación**: necesita servidor; se usa el correo del nutricionista.
+- **Cloud Functions desplegadas y `calcularMetricas`**: requieren el plan Blaze.
+- **SQLite sin conexión, modo claro e idiomas.**
+
 ## Sprint 3 — Expedientes, sesión, E2E y accesibilidad *(planificado)*
 - Expediente desde el portal (peso, talla, IMC) e invitación simulada (TC-FUNC-11, 12).
 - Sesión persistente en `expo-secure-store` (TC-INTEG-06).

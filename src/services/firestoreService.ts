@@ -80,6 +80,21 @@ export const PerfilService = {
   },
 
   /**
+   * El paciente cambia su nombre desde PERFIL. También se copia al expediente
+   * para que el nutricionista lo vea actualizado en el portal.
+   */
+  async actualizarNombre(uid: string, nombre: string): Promise<void> {
+    await updateDoc(doc(db, 'users', uid), { nombre });
+    const exp = doc(db, 'expedientes', uid);
+    try {
+      if ((await getDoc(exp)).exists()) await updateDoc(exp, { nombre });
+    } catch (e) {
+      // Si las reglas publicadas aún no lo permiten, el perfil igual queda actualizado
+      console.warn('No se pudo actualizar el nombre en el expediente', e);
+    }
+  },
+
+  /**
    * Escucha users/{uid} en tiempo real. Cada vez que el nutricionista cambia
    * algo (asociación, plan, metas) el callback recibe el perfil actualizado.
    */
@@ -243,6 +258,23 @@ export const ExpedienteService = {
       transiciones:  transiciones.slice(-20),
       evaluadoHasta: ayer,
     });
+  },
+
+  /**
+   * HU-2.03 · El nutricionista registra un control: peso, talla, cintura y
+   * notas. Guarda el peso en el historial y vuelve a evaluar la adherencia.
+   */
+  async actualizarAntropometria(
+    uid: string,
+    datos: { peso: number; altura: number; cintura: number; notas: string },
+  ): Promise<void> {
+    const fecha = hoy();
+    await updateDoc(doc(db, 'expedientes', uid), {
+      ...datos,
+      antropometriaFecha: fecha,
+      historialPeso: arrayUnion({ fecha, kg: datos.peso }),
+    });
+    await ExpedienteService.recalcularAdherencia(uid);
   },
 
   /**

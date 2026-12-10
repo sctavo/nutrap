@@ -175,6 +175,9 @@ async function asegurarPerfil(uid: string, datos: Record<string, unknown>): Prom
   return { uid, ...snap.data() } as UserProfile;
 }
 
+/** Paso en curso: si algo falla, el error dice exactamente qué escritura fue rechazada */
+let paso = '';
+
 async function main() {
   console.log('\n🌱 Creando datos de prueba en Firebase...\n');
   const avisos: string[] = [];
@@ -182,6 +185,7 @@ async function main() {
   // 1. Nutricionistas
   const nutriUids: string[] = [];
   for (const n of NUTRIS) {
+    paso = `entrar y crear perfil de ${n.email}`;
     const uid = await entrarComo(n.email);
     await asegurarPerfil(uid, { uid, nombre: n.nombre, email: n.email, rol: 'PROFESIONAL', rut: n.rut, codigoIdentificador: n.codigo });
     nutriUids.push(uid);
@@ -191,11 +195,13 @@ async function main() {
   // 2. Pacientes: cuenta + perfil (pendiente si es nuevo) + historial de consumo escrito por el propio paciente
   const perfiles: UserProfile[] = [];
   for (const p of PACIENTES) {
+    paso = `entrar y crear perfil de ${p.email}`;
     const uid = await entrarComo(p.email);
     const perfil = await asegurarPerfil(uid, { uid, nombre: p.nombre, email: p.email, rol: 'PACIENTE', estado: 'pendiente', profesionalUid: null });
     if (p.plan && p.dias) {
       for (let i = 0; i < p.dias.length; i++) {
         const frac = p.dias[i];
+        paso = `${p.email}: escribir consumo de ${fechaHace(p.dias.length - i)}`;
         if (frac !== null) await escribirDia(uid, fechaHace(p.dias.length - i), frac, p.plan, false);
       }
     }
@@ -215,10 +221,12 @@ async function main() {
         avisos.push(`${p.nombre} está asociado a otro nutricionista; se omitió.`);
         continue;
       }
+      paso = `${NUTRIS[n].email}: asociar a ${p.email}`;
       if (!dueno) await ExpedienteService.asociarPaciente(nutriUids[n], perfiles[i]);
       asociados.add(i);
       const { plan } = p;
       const g = (pct: number, kcalG: number) => Math.round((plan.calorias * pct) / 100 / kcalG);
+      paso = `${NUTRIS[n].email}: asignar plan a ${p.email} (planes, users.meta, expedientes)`;
       const nuevo = await PlanService.asignar({
         nombre: plan.nombre, pacienteUid: perfiles[i].uid, pacienteNombre: p.nombre,
         profesionalUid: nutriUids[n], calorias: plan.calorias,
@@ -226,10 +234,12 @@ async function main() {
         proteinaG: g(plan.p, 4), carbohidratosG: g(plan.c, 4), grasasG: g(plan.g, 9),
       });
       // Re-ejecutar el seed debe dejar a Diego, Benjamín y los fixtures QA sin dieta
+      paso = `${NUTRIS[n].email}: guardar dieta de ${p.email}`;
       await PlanService.guardarDieta(nuevo, p.dieta ? generarDieta(plan.calorias) : {});
       // Las métricas parten antes del historial sembrado, en Óptimo, para que la
       // máquina de estados (HU-2.02) produzca los estados de demostración
       if (p.dias && p.dias.some(d => d !== null)) {
+        paso = `${NUTRIS[n].email}: reiniciar métricas del expediente de ${p.email}`;
         await updateDoc(doc(db, 'expedientes', perfiles[i].uid), {
           metricasDesde: fechaHace(p.dias.length), estadoInicial: 'Óptimo', evaluadoHasta: '',
         });
@@ -251,7 +261,9 @@ async function main() {
     await signOut(auth);
     await signInWithEmailAndPassword(auth, p.email, PASSWORD);
     let ultimo: string | undefined;
+    paso = `${p.email}: registrar consumo de hoy`;
     if (p.plan && p.hoy) ultimo = await escribirDia(perfiles[i].uid, fechaHace(0), p.hoy, p.plan, true);
+    paso = `${p.email}: actualizar seguimiento y adherencia del expediente`;
     if (p.dias) await ExpedienteService.actualizarSeguimiento(perfiles[i].uid, ultimo);
     console.log(`  ✓ Paciente       ${p.nombre.padEnd(26)} ${p.email}  → ${NUTRIS[p.nutri].nombre}`);
   }
@@ -265,6 +277,7 @@ main()
   .then(() => process.exit(0))
   .catch((e: any) => {
     console.error('\n❌ Error:', e.code ?? '', e.message ?? e);
+    if (paso) console.error('   Falló en:', paso);
     if (String(e.code).includes('permission-denied')) {
       console.error('   Tus reglas de Firestore bloquearon la escritura. Revisa que permitan lo que hace la app');
       console.error('   (users, consumo, expedientes y planes).');

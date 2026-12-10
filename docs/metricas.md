@@ -2,15 +2,15 @@
 
 Evidencia para las semanas 14 a 16 del ramo (pruebas y métricas, instrumentación, UX y accesibilidad) y para los casos TC-NF-01, TC-NF-03, TC-USAB-01 y TC-USAB-02 del *Plan Maestro de Pruebas 2.0*.
 
-Medido el 9 de diciembre de 2026.
+Medido el 9 de diciembre de 2026 (pruebas actualizadas el 10 de diciembre).
 
 ## 1. Calidad del código (medido)
 
 | Indicador | Valor | Meta del plan | Cómo se obtiene |
 |---|---|---|---|
-| Pruebas unitarias | **99 aprobadas de 99** (6 suites) | 100 % ejecutadas, > 95 % aprobadas | `npm test` |
-| Cobertura del dominio y servicios | **95,4 %** sentencias · **92,5 %** ramas · **98,2 %** funciones · **99,5 %** líneas | ≥ 80 % | `npm run test:cobertura` |
-| Pruebas de reglas de Firestore | 29 casos escritos | — | `npm run test:reglas` (requiere el emulador) |
+| Pruebas unitarias | **129 aprobadas de 129** (8 suites) | 100 % ejecutadas, > 95 % aprobadas | `npm test` |
+| Cobertura del dominio y servicios | **94,5 %** sentencias · **91,9 %** ramas · **97,2 %** funciones · **99,2 %** líneas | ≥ 80 % | `npm run test:cobertura` |
+| Pruebas de reglas de Firestore | 31 casos escritos | — | `npm run test:reglas` (requiere el emulador) |
 | Errores de TypeScript (modo estricto) | **0** | 0 | `npm run typecheck` |
 | Errores y advertencias de ESLint | **0** | 0 | `npm run lint` |
 

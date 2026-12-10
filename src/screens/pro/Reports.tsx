@@ -6,7 +6,9 @@ import { Title, Card, Button, Macro, Stat } from '../../components';
 import { ConsumoService, PlanService, hoy, fechaHace } from '../../services/firestoreService';
 import { resumenCohorte, tendenciaCohorte, cumplimientoMacros, ESTADOS, type SeriePaciente } from '../../domain/reportes';
 import type { PlanNutricional } from '../../types/models';
-import { AMARILLO, type ProProps } from '../shared';
+import { AMARILLO, ES_WEB, type ProProps } from '../shared';
+import { armarReporteHtml } from '../../domain/reporteImprimible';
+import { imprimirHtml } from './imprimir';
 import { usePacientesEnVivo } from './usePacientesEnVivo';
 import { ProShell } from './ProShell';
 
@@ -80,7 +82,14 @@ export function Reports({ go, profesionalUid, nombre }: ProProps) {
           <Title>ANALÍTICAS DEL SISTEMA</Title>
           <Text style={styles.body}>Datos reales de tus pacientes, calculados desde sus registros diarios.</Text>
         </View>
-        <Button label="ACTUALIZAR" ghost onPress={() => setRecarga(r => r + 1)} disabled={cargando}/>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button label="ACTUALIZAR" ghost onPress={() => setRecarga(r => r + 1)} disabled={cargando}/>
+          {ES_WEB && (
+            <Button label="DESCARGAR PDF" disabled={cargando} onPress={() => imprimirHtml(armarReporteHtml({
+              profesional: nombre, fecha: hoy(), resumen, tendencia, macros, pacientes,
+            }))}/>
+          )}
+        </View>
       </View>
 
       <View style={styles.proGrid}>

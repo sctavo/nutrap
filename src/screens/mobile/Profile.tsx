@@ -1,10 +1,11 @@
 // App móvil — perfil del paciente
-import React from 'react';
-import { View, Text, ScrollView, Pressable } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, ScrollView, Pressable, TextInput } from 'react-native';
 import { C } from '../../constants/theme';
 import type { Screen } from '../../types';
 import type { UserProfile } from '../../types/models';
-import { m, Header, BottomNav, KcalRing, iniciales } from './ui';
+import { m, Header, BottomNav, KcalRing, iniciales, toque } from './ui';
+import { PerfilService } from '../../services/firestoreService';
 import { useConsumoHoy, META_REFERENCIA } from './useConsumoHoy';
 
 function Stat({ label, value, destacado = false }: { label: string; value: string; destacado?: boolean }) {
@@ -16,7 +17,47 @@ function Stat({ label, value, destacado = false }: { label: string; value: strin
   );
 }
 
+function EditarNombre({ user, onCerrar }: { user: UserProfile; onCerrar: () => void }) {
+  const [nombre, setNombre] = useState(user.nombre);
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  const guardar = async () => {
+    const limpio = nombre.trim().replace(/\s+/g, ' ');
+    if (limpio.length < 2) { setError('Escribe tu nombre (mínimo 2 letras).'); return; }
+    if (limpio.length > 80) { setError('Máximo 80 caracteres.'); return; }
+    setGuardando(true);
+    try {
+      await PerfilService.actualizarNombre(user.uid, limpio);
+      onCerrar();
+    } catch (e: any) {
+      setError('No se pudo guardar: ' + (e.message ?? ''));
+    } finally { setGuardando(false); }
+  };
+
+  return (
+    <View style={m.card}>
+      <Text style={m.label}>EDITAR PERFIL</Text>
+      <Text style={m.muted}>Nombre</Text>
+      <TextInput value={nombre} onChangeText={t => { setNombre(t); setError(''); }} maxLength={80} autoCapitalize="words"
+        accessibilityLabel="Nombre" style={[m.input, !!error && { borderColor: C.red }]}/>
+      <Text style={[m.dim, { color: C.muted }]}>El correo no se puede cambiar. Tu peso lo registras en la pantalla de inicio.</Text>
+      {!!error && <Text accessibilityLiveRegion="polite" style={{ color: C.red, fontSize: 12 }}>{error}</Text>}
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
+        <Pressable onPress={onCerrar} style={[m.btnGhost, { flex: 1 }]} hitSlop={toque(42)} accessibilityRole="button">
+          <Text style={m.btnGhostText}>CANCELAR</Text>
+        </Pressable>
+        <Pressable onPress={guardar} disabled={guardando} style={[m.btnLime, { flex: 2, opacity: guardando ? 0.6 : 1 }]} hitSlop={toque(42)}
+          accessibilityRole="button" accessibilityState={{ disabled: guardando }}>
+          <Text style={m.btnLimeText}>{guardando ? 'GUARDANDO...' : 'GUARDAR'}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function Profile({ go, user }: { go: (s: Screen) => void; user: UserProfile }) {
+  const [editando, setEditando] = useState(false);
   const consumo = useConsumoHoy(user.uid);
   const meta = user.meta ?? META_REFERENCIA;
   const kcal = consumo?.totalCalorias ?? 0;
@@ -32,7 +73,10 @@ export function Profile({ go, user }: { go: (s: Screen) => void; user: UserProfi
           </View>
           <Text style={m.title}>{user.nombre.toUpperCase()}</Text>
           <Text style={m.dim}>{user.email}</Text>
+          {!!user.pesoActual && <Text style={m.muted}>Peso actual: {String(user.pesoActual).replace('.', ',')} kg</Text>}
         </View>
+
+        {editando && <EditarNombre user={user} onCerrar={() => setEditando(false)}/>}
 
         <View style={[m.card, { paddingBottom: 22 }]}>
           <View style={m.row}>
@@ -51,9 +95,11 @@ export function Profile({ go, user }: { go: (s: Screen) => void; user: UserProfi
           <Stat label="GRASAS META"   value={`${meta.grasasObjetivo} G`}/>
         </View>
 
-        <Pressable onPress={() => go('settings')} style={[m.btnLime, { marginTop: 4 }]} accessibilityRole="button">
-          <Text style={m.btnLimeText}>EDITAR PERFIL</Text>
-        </Pressable>
+        {!editando && (
+          <Pressable onPress={() => setEditando(true)} style={[m.btnLime, { marginTop: 4 }]} accessibilityRole="button">
+            <Text style={m.btnLimeText}>EDITAR PERFIL</Text>
+          </Pressable>
+        )}
       </ScrollView>
       <BottomNav go={go}/>
     </View>

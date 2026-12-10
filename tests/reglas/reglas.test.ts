@@ -247,6 +247,24 @@ describe('Expedientes', () => {
     await assertFails(updateDoc(doc(db, 'expedientes', PAC), { caloriasObjetivo: 9999 }));
     await assertFails(updateDoc(doc(db, 'expedientes', PAC), { profesionalUid: OTRO }));
   });
+  it('el paciente cambia su nombre en el expediente, pero no lo deja vacío', async () => {
+    const db = como(PAC);
+    await assertSucceeds(updateDoc(doc(db, 'expedientes', PAC), { nombre: 'Paciente Renombrado' }));
+    await assertFails(updateDoc(doc(db, 'expedientes', PAC), { nombre: '' }));
+  });
+  it('el nutricionista registra un control antropométrico (HU-2.03)', async () => {
+    await assertSucceeds(
+      updateDoc(doc(como(NUT), 'expedientes', PAC), {
+        peso: 72.5,
+        altura: 168,
+        cintura: 80,
+        notas: 'Control inicial',
+        antropometriaFecha: '2026-12-10',
+      }),
+    );
+    // El paciente no puede editar sus propios datos clínicos
+    await assertFails(updateDoc(doc(como(PAC), 'expedientes', PAC), { altura: 190, notas: 'editado' }));
+  });
   it('un nutricionista no edita el expediente de un paciente ajeno', async () => {
     await assertFails(updateDoc(doc(como(NUT), 'expedientes', AJENO), { caloriasObjetivo: 1500 }));
   });
